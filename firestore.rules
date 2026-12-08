@@ -46,10 +46,28 @@ service cloud.firestore {
       return isSignedIn() && userRole() == 'admin';
     }
 
+    function areMutualFollowers(uid) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid)/following/$(uid))
+        && exists(/databases/$(database)/documents/users/$(uid)/following/$(request.auth.uid));
+    }
+
+    function personalMessageAllowed(uid) {
+      return userRole() == 'restaurantOwner'
+        || get(/databases/$(database)/documents/publicProfiles/$(uid)).data.get('role', 'user') == 'restaurantOwner'
+        || areMutualFollowers(uid);
+    }
+
+    function canViewStory(data) {
+      return isSignedIn() && (isSelf(data.authorId)
+        || data.get('asRestaurantId', '') > ''
+        || (areMutualFollowers(data.authorId) && canInteract(data.authorId)));
+    }
+
     function canMessageUser(uid) {
       let peer = get(/databases/$(database)/documents/publicProfiles/$(uid)).data;
       let privacy = peer.get('messagePrivacy', 'everyone');
-      return canInteract(uid) && (privacy == 'everyone'
+      return canInteract(uid) && personalMessageAllowed(uid) && (privacy == 'everyone'
         || (privacy == 'followers'
           && exists(/databases/$(database)/documents/users/$(uid)/followers/$(request.auth.uid))));
     }
@@ -543,7 +561,20 @@ service cloud.firestore {
       // Participants may update receipts/typing/lastMessage/info but never
       // the participant list itself.
       allow update: if chatAllowed() && canParticipate()
-        && request.resource.data.participants == resource.data.participants;
+        && request.resource.data.participants == resource.data.participants
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['lastMessage', 'updatedAt'])
+          || personalMessageAllowed(resource.data.participants[0] == request.auth.uid
+            ? resource.data.participants[1] : resource.data.participants[0])
+          || (
+            request.resource.data.updatedAt == resource.data.updatedAt
+            && resource.data.lastMessage.senderId == request.auth.uid
+            && request.resource.data.lastMessage.diff(resource.data.lastMessage)
+              .affectedKeys().hasOnly(['text'])
+            && request.resource.data.lastMessage.text == 'Message deleted'
+          )
+        );
 
       allow delete: if false;
 
@@ -576,6 +607,8 @@ service cloud.firestore {
         allow create: if canParticipate()
           && request.auth.uid in parentChatAfterSend().participants
           && canInteract(parentChatAfterSend().participants[0] == request.auth.uid
+            ? parentChatAfterSend().participants[1] : parentChatAfterSend().participants[0])
+          && personalMessageAllowed(parentChatAfterSend().participants[0] == request.auth.uid
             ? parentChatAfterSend().participants[1] : parentChatAfterSend().participants[0])
           && request.resource.data.senderId == request.auth.uid
           && !('deleted' in request.resource.data)
@@ -647,34 +680,39 @@ service cloud.firestore {
 
     // ---------- Stories (24h photos) ----------
     match /stories/{storyId} {
-      allow read: if isSignedIn();
+      allow read: if canViewStory(resource.data);
       allow create: if canParticipate()
         && !request.resource.data.get('moderationHidden', false)
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.mediaUrl is string
         && request.resource.data.authorName is string
         && request.resource.data.expiresAt is timestamp
+        && (request.resource.data.get('asRestaurantId', '') == ''
+          || (isRestaurantOwner()
+            && get(/databases/$(database)/documents/restaurants/$(request.resource.data.asRestaurantId)).data.ownerId == request.auth.uid))
         && request.resource.data.likeCount == 0
         && request.resource.data.commentCount == 0;
       allow delete: if isSignedIn()
         && request.auth.uid == resource.data.authorId;
-      allow update: if canParticipate() && canInteract(resource.data.authorId)
+      allow update: if canParticipate() && canViewStory(resource.data) && canInteract(resource.data.authorId)
         && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['likeCount', 'commentCount'])
         && request.resource.data.authorId == resource.data.authorId;
 
       match /likes/{uid} {
-        allow read: if isSignedIn();
+        allow read: if canViewStory(get(/databases/$(database)/documents/stories/$(storyId)).data);
         allow create: if isSelf(uid) && canParticipate()
+          && canViewStory(get(/databases/$(database)/documents/stories/$(storyId)).data)
           && canInteract(get(/databases/$(database)/documents/stories/$(storyId)).data.authorId);
         allow delete: if isSelf(uid);
       }
 
       match /comments/{commentId} {
-        allow read: if isSignedIn();
+        allow read: if canViewStory(get(/databases/$(database)/documents/stories/$(storyId)).data);
         allow create: if canParticipate()
           && !request.resource.data.get('moderationHidden', false)
           && canInteract(get(/databases/$(database)/documents/stories/$(storyId)).data.authorId)
+          && canViewStory(get(/databases/$(database)/documents/stories/$(storyId)).data)
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1

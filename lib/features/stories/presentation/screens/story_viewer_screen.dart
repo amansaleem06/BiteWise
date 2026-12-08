@@ -14,6 +14,7 @@ import '../../../safety/domain/repositories/safety_repository.dart';
 import '../../../safety/presentation/widgets/safety_actions.dart';
 import '../../domain/entities/story.dart';
 import '../providers/story_providers.dart';
+import '../widgets/story_media.dart';
 
 class StoryViewerArgs {
   const StoryViewerArgs({
@@ -212,9 +213,9 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
           return Stack(
             fit: StackFit.expand,
             children: [
-              CachedNetworkImage(
-                imageUrl: story.mediaUrl,
-                fit: BoxFit.cover,
+              StoryMedia(
+                key: ValueKey(story.id),
+                storyId: story.id,
               ),
               const DecoratedBox(
                 decoration: BoxDecoration(

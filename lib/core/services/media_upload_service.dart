@@ -207,18 +207,26 @@ class MediaUploadService {
   Future<String> uploadStoryImage({
     required String uid,
     required XFile file,
+    required String storyId,
+    String? asRestaurantId,
   }) async {
     final compressed = await _compress(file);
-    final ref = _storage.ref('stories/$uid/${_uuid.v4()}.jpg');
+    final ref = _storage.ref('stories/$uid/$storyId.jpg');
     try {
       await ref.putData(
         compressed,
-        SettableMetadata(contentType: 'image/jpeg'),
+        SettableMetadata(
+          contentType: 'image/jpeg',
+          customMetadata: {
+            'storyId': storyId,
+            if (asRestaurantId != null) 'asRestaurantId': asRestaurantId,
+          },
+        ),
       );
     } on FirebaseException catch (e) {
       throw AppException('Story upload failed.', code: e.code);
     }
-    return ref.getDownloadURL();
+    return 'gs://${ref.bucket}/${ref.fullPath}';
   }
 
   Future<Uint8List> _compress(XFile file) async {

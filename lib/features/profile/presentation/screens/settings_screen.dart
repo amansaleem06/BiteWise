@@ -65,8 +65,10 @@ class SettingsScreen extends ConsumerWidget {
             leading: const Icon(Icons.forum_outlined),
             title: const Text('Who can message you'),
             subtitle: Text(
-              ref.watch(currentUserProvider)?.messagePrivacy.label ??
-                  MessagePrivacy.everyone.label,
+              ref.watch(currentUserProvider)?.isBusiness == true
+                  ? (ref.watch(currentUserProvider)?.messagePrivacy.label ??
+                      MessagePrivacy.everyone.label)
+                  : 'Personal messages require mutual follows',
             ),
             onTap: () => _pickMessagePrivacy(context, ref),
           ),
@@ -236,6 +238,7 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _pickMessagePrivacy(BuildContext context, WidgetRef ref) async {
+    final personal = ref.read(currentUserProvider)?.isBusiness != true;
     final current = ref.read(currentUserProvider)?.messagePrivacy ??
         MessagePrivacy.everyone;
     final chosen = await showModalBottomSheet<MessagePrivacy>(
@@ -245,10 +248,16 @@ class SettingsScreen extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final privacy in MessagePrivacy.values)
+            for (final privacy in MessagePrivacy.values.where(
+              (value) => !personal || value != MessagePrivacy.followers,
+            ))
               ListTile(
-                title: Text(privacy.label),
-                subtitle: Text(privacy.subtitle),
+                title: Text(personal && privacy == MessagePrivacy.everyone
+                    ? 'Mutual followers'
+                    : privacy.label,),
+                subtitle: Text(personal && privacy == MessagePrivacy.everyone
+                    ? 'You can message each other once you follow each other.'
+                    : privacy.subtitle,),
                 trailing: privacy == current
                     ? Icon(
                         Icons.check_rounded,

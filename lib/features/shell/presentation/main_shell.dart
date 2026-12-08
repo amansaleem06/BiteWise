@@ -47,38 +47,88 @@ class _MainShellState extends ConsumerState<MainShell> {
       },
       child: Scaffold(
         body: widget.navigationShell,
-        bottomNavigationBar: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: scheme.outlineVariant)),
-          ),
-          child: BottomNavigationBar(
-            currentIndex: index,
-            onTap: _select,
-            type: BottomNavigationBarType.fixed,
-            elevation: 0,
-            backgroundColor: scheme.surface.withValues(alpha: 0.96),
-            selectedItemColor: scheme.primary,
-            unselectedItemColor: scheme.onSurfaceVariant,
-            items: const [
-              BottomNavigationBarItem(
-                icon: Icon(Icons.home_outlined),
-                label: 'Feed',
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.surface.withValues(alpha: 0.94),
+                  border: Border(
+                    top: BorderSide(
+                        color: scheme.outlineVariant.withValues(alpha: 0.4),),
+                  ),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Row(
+                    children: [
+                      for (final (itemIndex, label, icon, activeIcon) in const [
+                        (0, 'Feed', Icons.home_outlined, Icons.home_rounded),
+                        (1, 'Explore', Icons.explore_outlined, Icons.explore),
+                        (
+                          2,
+                          'Messages',
+                          Icons.chat_bubble_outline_rounded,
+                          Icons.chat_bubble_rounded
+                        ),
+                        (
+                          3,
+                          'Profile',
+                          Icons.person_outline_rounded,
+                          Icons.person_rounded
+                        ),
+                      ])
+                        Expanded(
+                          child: Semantics(
+                            selected: index == itemIndex,
+                            button: true,
+                            label: label,
+                            excludeSemantics: true,
+                            child: InkResponse(
+                              onTap: () => _select(itemIndex),
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 48),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 5, horizontal: 2,),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                          index == itemIndex
+                                              ? activeIcon
+                                              : icon,
+                                          size: 22,
+                                          color: index == itemIndex
+                                              ? scheme.primary
+                                              : scheme.onSurfaceVariant,),
+                                      const SizedBox(height: 2),
+                                      Text(label,
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                fontSize: 10,
+                                                fontWeight: index == itemIndex
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: index == itemIndex
+                                                    ? scheme.primary
+                                                    : scheme.onSurfaceVariant,
+                                              ),),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.explore_outlined),
-                label: 'Explore',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.chat_bubble_outline_rounded),
-                label: 'Messages',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.person_outline_rounded),
-                label: 'Profile',
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

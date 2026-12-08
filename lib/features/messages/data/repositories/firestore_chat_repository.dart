@@ -85,11 +85,17 @@ class FirestoreChatRepository implements ChatRepository {
       // Older rules deny get() on a chat that does not exist yet.
       if (e.code != 'permission-denied') rethrow;
     }
-    if (existing?.exists != true) await _assertCanMessage(peerUid);
+    await _assertCanMessage(
+      peerUid,
+      existingConversation: existing?.exists == true,
+    );
     return chatId;
   }
 
-  Future<void> _assertCanMessage(String peerUid) async {
+  Future<void> _assertCanMessage(
+    String peerUid, {
+    bool existingConversation = false,
+  }) async {
     final peerDoc =
         await _firestore.collection('publicProfiles').doc(peerUid).get();
     if (!peerDoc.exists) {
@@ -98,6 +104,31 @@ class FirestoreChatRepository implements ChatRepository {
         code: 'missing-public-profile',
       );
     }
+    final me = await _firestore.collection('users').doc(_user.uid).get();
+    final business = me.data()?['role'] == 'restaurantOwner' ||
+        peerDoc.data()?['role'] == 'restaurantOwner';
+    if (!business) {
+      final follows = await Future.wait([
+        _firestore
+            .collection('users')
+            .doc(_user.uid)
+            .collection('following')
+            .doc(peerUid)
+            .get(),
+        _firestore
+            .collection('users')
+            .doc(peerUid)
+            .collection('following')
+            .doc(_user.uid)
+            .get(),
+      ]);
+      if (follows.any((follow) => !follow.exists)) {
+        throw const AppException(
+          'You can message each other once you follow each other.',
+        );
+      }
+    }
+    if (existingConversation) return;
     final privacy = MessagePrivacy.fromKey(
       peerDoc.data()?['messagePrivacy'] as String?,
     );
@@ -173,6 +204,18 @@ class FirestoreChatRepository implements ChatRepository {
       throw const AppException('Could not identify this conversation.');
     }
     final chat = _chats.doc(chatId);
+    final existing = await chat.get();
+    final participants =
+        (existing.data()?['participants'] as List?)?.whereType<String>();
+    final peerUid = peer?.uid ??
+        participants?.firstWhere((uid) => uid != me, orElse: () => '');
+    if (peerUid == null || peerUid.isEmpty) {
+      throw const AppException('Could not identify this conversation.');
+    }
+    await _assertCanMessage(
+      peerUid,
+      existingConversation: existing.exists,
+    );
     final message = chat.collection('messages').doc();
     final preview = switch (type) {
       MessageType.image => 'Photo',

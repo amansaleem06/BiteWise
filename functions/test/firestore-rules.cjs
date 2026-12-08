@@ -63,6 +63,10 @@ async function main(){
   await commit('owner',[write('users/legacy',{email:'legacy@example.com',displayName:'Legacy',displayNameLower:'legacy',role:'user',emailVerified:true},['createdAt','updatedAt'])],true,'admin seeds incomplete legacy user');
   await commit('legacy',[patch('users/legacy',{termsAcceptedVersion:'2026-09-21'},['termsAcceptedAt'])],true,'legacy user accepts terms despite missing modern profile fields');
   await commit('owner',[write('chats/bob_legacy',{participants:['bob','legacy'],participantInfo:{bob:{name:'Bob'},legacy:{name:'Legacy'}}},['updatedAt'])],true,'admin seeds legacy conversation');
+  await commit('owner',[
+    write('users/bob/following/legacy',{}),
+    write('users/legacy/following/bob',{})
+  ],true,'legacy participants mutually follow');
   await commit('legacy',[
     write('chats/bob_legacy/messages/first',{senderId:'legacy',type:'text',text:'Hello'}),
     patch('chats/bob_legacy',{lastMessage:{text:'Hello',senderId:'legacy'}},['updatedAt'])
@@ -76,7 +80,21 @@ async function main(){
   await commit('alice',[patch('users/alice',{role:'admin'})],false,'cannot self-grant moderation access');
   await commit('alice',[write('posts/alice-post',post('alice'))],true,'publishing works after terms');
   await commit('bob',[write('posts/bob-post',post('bob'))],true,'second author publishes');
-  await commit('alice',[write('chats/alice_bob',{participants:['alice','bob']})],true,'unblocked chat allowed');
+  await commit('alice',[write('chats/alice_bob',{participants:['alice','bob']})],false,'stranger cannot create personal chat');
+  await commit('alice',[write('users/alice/following/bob',{})],true,'one-way follow');
+  await commit('alice',[write('chats/alice_bob',{participants:['alice','bob']})],false,'one-way follow cannot create personal chat');
+  await commit('bob',[write('users/bob/following/alice',{})],true,'reciprocal follow');
+  await commit('alice',[write('chats/alice_bob',{participants:['alice','bob']})],true,'mutual followers can create chat');
+  const storyWrite=write('stories/personal',{
+    authorId:'alice',authorName:'Alice',mediaUrl:'gs://bucket/stories/alice/photo.jpg',
+    likeCount:0,commentCount:0
+  },['createdAt']);
+  storyWrite.update.fields.expiresAt={timestampValue:new Date(Date.now()+3600000).toISOString()};
+  await commit('alice',[storyWrite],true,'owner creates personal story');
+  await readDoc('alice','stories/personal',true,'owner can view own story');
+  await readDoc('bob','stories/personal',true,'mutual follower can view story');
+  await commit('owner',profileWrites('outsider'),true,'outsider fixture');
+  await readDoc('outsider','stories/personal',false,'nonfriend cannot retrieve personal story directly');
   await commit('alice',[write('users/alice/blocked/bob',{},['createdAt'])],false,'partial block without reverse index denied');
   await commit('alice',[write('users/alice/blocked/bob',{},['createdAt']),write('users/bob/blockedBy/alice',{},['createdAt'])],true,'atomic bilateral block index allowed');
   await commit('bob',[write('users/bob/following/alice',{})],false,'blocked peer cannot follow');
@@ -93,6 +111,11 @@ async function main(){
   await commit('alice',[patch('reports/alice-report',{status:'dismissed'})],false,'reporter cannot resolve their report');
   await commit('alice',[{delete:name('users/alice/blocked/bob')},{delete:name('users/bob/blockedBy/alice')}],true,'atomic unblock allowed');
   await commit('bob',[write('chats/alice_bob/messages/unblocked',{senderId:'bob',type:'text',text:'hello again'})],true,'messaging resumes after unblock');
+  await commit('bob',[{delete:name('users/bob/following/alice')}],true,'unfollow');
+  await commit('bob',[write('chats/alice_bob/messages/no-longer-friends',{senderId:'bob',type:'text',text:'hello'})],false,'unfollow prevents new messages in existing chat');
+  await readDoc('bob','chats/alice_bob/messages/unblocked',true,'unfollow preserves message history');
+  await readDoc('bob','stories/personal',false,'unfollow revokes private story access');
+  await commit('alice',[{delete:name('stories/personal')}],true,'owner deletes personal story');
   await commit('owner',[patch('users/bob',{suspended:true})],true,'admin fixture suspends account');
   await commit('bob',[write('posts/suspended',post('bob'))],false,'suspended account cannot publish with existing token');
   await commit('bob',[patch('users/bob',{suspended:false})],false,'suspension cannot be self-cleared');
