@@ -71,9 +71,8 @@ workflows:
         script: |
           #!/usr/bin/env bash
           set -euo pipefail
-          echo "Building IPA with --build-name=1.0.0 --build-number=${NEXT_BUILD_NUMBER}"
+          echo "Building IPA with version from pubspec.yaml and --build-number=${NEXT_BUILD_NUMBER}"
           flutter build ipa --release \
-            --build-name=1.0.0 \
             --build-number="${NEXT_BUILD_NUMBER}" \
             --dart-define=PLACES_API_KEY="${PLACES_API_KEY:-}" \
             --dart-define=GEMINI_API_KEY="${GEMINI_API_KEY:-}" \
@@ -128,7 +127,6 @@ workflows:
       - name: Build app bundle
         script: |
           flutter build appbundle --release \
-            --build-name=1.0.0 \
             --build-number="${ANDROID_VERSION_CODE}" \
             --dart-define=PLACES_API_KEY="${PLACES_API_KEY:-}" \
             --dart-define=GEMINI_API_KEY="${GEMINI_API_KEY:-}"
