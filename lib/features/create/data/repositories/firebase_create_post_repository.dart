@@ -232,33 +232,6 @@ class FirebaseCreatePostRepository implements CreatePostRepository {
       'restaurantVerified': postingAsPage,
       'createdAt': FieldValue.serverTimestamp(),
     });
-
-    if (taggedId.isEmpty) return;
-
-    final restaurantRef = _firestore.collection('restaurants').doc(taggedId);
-    await _firestore.runTransaction((tx) async {
-      final snap = await tx.get(restaurantRef);
-      if (!snap.exists) return;
-      final data = snap.data() ?? {};
-      final postCount = ((data['postCount'] as num?)?.toInt() ?? 0) + 1;
-      final updates = <String, dynamic>{
-        'postCount': postCount,
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-      if (rating != null) {
-        final ratingSum =
-            ((data['ratingSum'] as num?)?.toDouble() ?? 0) + rating;
-        final ratingCount = ((data['ratingCount'] as num?)?.toInt() ?? 0) + 1;
-        updates['ratingSum'] = ratingSum;
-        updates['ratingCount'] = ratingCount;
-        updates['ratingAvg'] = ratingCount == 0 ? 0 : ratingSum / ratingCount;
-      } else if (data['ratingAvg'] == null &&
-          ((data['ratingCount'] as num?)?.toInt() ?? 0) > 0) {
-        final sum = (data['ratingSum'] as num?)?.toDouble() ?? 0;
-        final count = (data['ratingCount'] as num?)?.toInt() ?? 0;
-        updates['ratingAvg'] = count == 0 ? 0 : sum / count;
-      }
-      tx.update(restaurantRef, updates);
-    });
+    // The server updates the restaurant's post and rating totals.
   }
 }

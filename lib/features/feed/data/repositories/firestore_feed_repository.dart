@@ -553,20 +553,10 @@ class FirestoreFeedRepository implements FeedRepository {
       throw const AppException('You can only delete your own posts.');
     }
 
-    final restaurantId = data['restaurantId'] as String?;
-    final rating = (data['rating'] as num?)?.toDouble();
     final media = data['media'] as List?;
 
+    // The server updates the restaurant's post and rating totals.
     await postRef.delete();
-
-    if (restaurantId != null && restaurantId.isNotEmpty) {
-      try {
-        await _decrementRestaurantStats(
-          restaurantId: restaurantId,
-          rating: rating,
-        );
-      } catch (_) {}
-    }
 
     if (media != null) {
       for (final item in media) {
@@ -584,34 +574,6 @@ class FirestoreFeedRepository implements FeedRepository {
     final snap =
         await _firestore.collection('restaurants').doc(restaurantId).get();
     return snap.data()?['ownerId'] == _uid;
-  }
-
-  Future<void> _decrementRestaurantStats({
-    required String restaurantId,
-    required double? rating,
-  }) async {
-    final restaurantRef =
-        _firestore.collection('restaurants').doc(restaurantId);
-    await _firestore.runTransaction((tx) async {
-      final r = await tx.get(restaurantRef);
-      if (!r.exists) return;
-      final d = r.data() ?? {};
-      final postCount = ((d['postCount'] as num?)?.toInt() ?? 1) - 1;
-      final updates = <String, dynamic>{
-        'postCount': postCount < 0 ? 0 : postCount,
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-      if (rating != null) {
-        final ratingSum = ((d['ratingSum'] as num?)?.toDouble() ?? 0) - rating;
-        final ratingCount = ((d['ratingCount'] as num?)?.toInt() ?? 1) - 1;
-        final nextCount = ratingCount < 0 ? 0 : ratingCount;
-        final nextSum = ratingSum < 0 ? 0.0 : ratingSum;
-        updates['ratingSum'] = nextSum;
-        updates['ratingCount'] = nextCount;
-        updates['ratingAvg'] = nextCount == 0 ? 0 : nextSum / nextCount;
-      }
-      tx.update(restaurantRef, updates);
-    });
   }
 
   @override
