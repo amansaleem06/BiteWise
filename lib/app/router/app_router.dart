@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/providers/auth_providers.dart';
+import '../../features/auth/domain/entities/app_user.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/sign_in_screen.dart';
 import '../../features/auth/presentation/screens/sign_up_screen.dart';
@@ -26,9 +27,11 @@ import '../../features/profile/presentation/screens/settings_screen.dart';
 import '../../features/profile/presentation/screens/support_screen.dart';
 import '../../features/profile/presentation/screens/user_profile_screen.dart';
 import '../../features/reservations/presentation/screens/my_reservations_screen.dart';
+import '../../features/reservations/presentation/screens/restaurant_reservations_screen.dart';
 import '../../features/restaurants/presentation/screens/business_setup_screen.dart';
 import '../../features/restaurants/presentation/screens/edit_restaurant_screen.dart';
 import '../../features/restaurants/presentation/screens/restaurant_screen.dart';
+import '../../features/restaurants/presentation/screens/restaurant_manage_screen.dart';
 import '../../features/shell/presentation/main_shell.dart';
 import '../../features/stories/presentation/screens/story_edit_screen.dart';
 import '../../features/stories/presentation/screens/story_viewer_screen.dart';
@@ -136,8 +139,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: Routes.restaurant,
-        builder: (_, state) =>
-            RestaurantScreen(restaurantId: state.pathParameters['id']!),
+        builder: (_, state) => RestaurantScreen(
+          restaurantId: state.pathParameters['id']!,
+          initialTab: state.extra is int ? (state.extra! as int) : 0,
+        ),
       ),
       GoRoute(
         path: Routes.post,
@@ -211,6 +216,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const BusinessSetupScreen(),
       ),
       GoRoute(
+        path: Routes.businessManage,
+        builder: (_, __) => const RestaurantManageScreen(),
+      ),
+      GoRoute(
+        path: Routes.businessReservations,
+        builder: (_, __) => const RestaurantReservationsScreen(),
+      ),
+      GoRoute(
+        path: Routes.businessMap,
+        builder: (_, __) => const ExploreScreen(),
+      ),
+      GoRoute(
         path: Routes.tastePassport,
         builder: (_, __) => const TastePassportScreen(),
       ),
@@ -254,7 +271,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: Routes.explore,
-                builder: (_, __) => const ExploreScreen(),
+                builder: (_, __) => const _ManageOrExplore(),
               ),
             ],
           ),
@@ -270,7 +287,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: Routes.profile,
-                builder: (_, __) => const ProfileScreen(),
+                builder: (_, __) => const _AccountHome(),
               ),
             ],
           ),
@@ -279,3 +296,30 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+class _ManageOrExplore extends ConsumerWidget {
+  const _ManageOrExplore();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    return user?.role == UserRole.restaurantOwner
+        ? const RestaurantManageScreen()
+        : const ExploreScreen();
+  }
+}
+
+class _AccountHome extends ConsumerWidget {
+  const _AccountHome();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    final restaurantId = user?.ownedRestaurantId;
+    return user?.role == UserRole.restaurantOwner &&
+            restaurantId != null &&
+            restaurantId.isNotEmpty
+        ? RestaurantScreen(restaurantId: restaurantId)
+        : const ProfileScreen();
+  }
+}

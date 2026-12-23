@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/theme_mode_provider.dart';
+import '../../auth/domain/entities/app_user.dart';
+import '../../auth/presentation/providers/auth_providers.dart';
 import '../../notifications/presentation/providers/notification_providers.dart';
 
+/// Shared shell with destinations that adapt to the signed-in account type.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.navigationShell});
 
@@ -40,6 +43,10 @@ class _MainShellState extends ConsumerState<MainShell> {
   Widget build(BuildContext context) {
     final index = widget.navigationShell.currentIndex;
     final scheme = Theme.of(context).colorScheme;
+    final isRestaurant = ref.watch(
+      currentUserProvider
+          .select((user) => user?.role == UserRole.restaurantOwner),
+    );
     return PopScope(
       canPop: index == 0,
       onPopInvokedWithResult: (didPop, result) {
@@ -54,28 +61,55 @@ class _MainShellState extends ConsumerState<MainShell> {
                   color: scheme.surface.withValues(alpha: 0.94),
                   border: Border(
                     top: BorderSide(
-                        color: scheme.outlineVariant.withValues(alpha: 0.4),),
+                      color: scheme.outlineVariant.withValues(alpha: 0.4),
+                    ),
                   ),
                 ),
                 child: SafeArea(
                   top: false,
                   child: Row(
                     children: [
-                      for (final (itemIndex, label, icon, activeIcon) in const [
-                        (0, 'Feed', Icons.home_outlined, Icons.home_rounded),
-                        (1, 'Explore', Icons.explore_outlined, Icons.explore),
-                        (
+                      for (final (itemIndex, label, icon, activeIcon) in [
+                        const (
+                          0,
+                          'Feed',
+                          Icons.home_outlined,
+                          Icons.home_rounded
+                        ),
+                        if (isRestaurant)
+                          const (
+                            1,
+                            'Manage',
+                            Icons.grid_view_outlined,
+                            Icons.grid_view_rounded
+                          )
+                        else
+                          const (
+                            1,
+                            'Explore',
+                            Icons.explore_outlined,
+                            Icons.explore
+                          ),
+                        const (
                           2,
                           'Messages',
                           Icons.chat_bubble_outline_rounded,
                           Icons.chat_bubble_rounded
                         ),
-                        (
-                          3,
-                          'Profile',
-                          Icons.person_outline_rounded,
-                          Icons.person_rounded
-                        ),
+                        if (isRestaurant)
+                          const (
+                            3,
+                            'Restaurant',
+                            Icons.storefront_outlined,
+                            Icons.storefront_rounded
+                          )
+                        else
+                          const (
+                            3,
+                            'Profile',
+                            Icons.person_outline_rounded,
+                            Icons.person_rounded
+                          ),
                       ])
                         Expanded(
                           child: Semantics(
@@ -90,34 +124,37 @@ class _MainShellState extends ConsumerState<MainShell> {
                                     const BoxConstraints(minHeight: 48),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
-                                      vertical: 5, horizontal: 2,),
+                                    vertical: 5,
+                                    horizontal: 2,
+                                  ),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Icon(
-                                          index == itemIndex
-                                              ? activeIcon
-                                              : icon,
-                                          size: 22,
-                                          color: index == itemIndex
-                                              ? scheme.primary
-                                              : scheme.onSurfaceVariant,),
+                                        index == itemIndex ? activeIcon : icon,
+                                        size: 22,
+                                        color: index == itemIndex
+                                            ? scheme.primary
+                                            : scheme.onSurfaceVariant,
+                                      ),
                                       const SizedBox(height: 2),
-                                      Text(label,
-                                          textAlign: TextAlign.center,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall
-                                              ?.copyWith(
-                                                fontSize: 10,
-                                                fontWeight: index == itemIndex
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w500,
-                                                color: index == itemIndex
-                                                    ? scheme.primary
-                                                    : scheme.onSurfaceVariant,
-                                              ),),
+                                      Text(
+                                        label,
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              fontSize: 10,
+                                              fontWeight: index == itemIndex
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w500,
+                                              color: index == itemIndex
+                                                  ? scheme.primary
+                                                  : scheme.onSurfaceVariant,
+                                            ),
+                                      ),
                                     ],
                                   ),
                                 ),

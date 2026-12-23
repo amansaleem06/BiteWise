@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../app/router/routes.dart';
 import '../../../../app/theme/app_colors.dart';
@@ -13,10 +14,10 @@ import '../../../../core/utils/locale_currency.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../feed/domain/entities/post.dart';
+import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../restaurants/domain/entities/restaurant_ref.dart';
-import '../../../restaurants/presentation/providers/page_identity_provider.dart';
 import '../../../restaurants/presentation/providers/restaurant_providers.dart';
-import '../../../restaurants/presentation/widgets/page_identity_bar.dart';
+import '../../../stories/presentation/screens/story_edit_screen.dart';
 import '../../data/create_draft_store.dart';
 import '../providers/create_post_providers.dart';
 import '../widgets/currency_picker_sheet.dart';
@@ -39,6 +40,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
   final _tags = TextEditingController();
   final _cuisines = <String>{};
   var _pageKind = 'plate';
+  DateTime? _promotionExpiresAt;
   var _currency = LocaleCurrency.deviceDefault;
   final _drafts = CreateDraftStore();
   Timer? _draftTimer;
@@ -65,6 +67,11 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
     _price.text = (draft['price'] as String?) ?? '';
     _tags.text = (draft['tags'] as String?) ?? '';
     _pageKind = (draft['pageKind'] as String?) ?? 'plate';
+    final expiry = DateTime.tryParse((draft['expiresAt'] as String?) ?? '');
+    final today = DateUtils.dateOnly(DateTime.now());
+    if (expiry != null && !expiry.isBefore(today)) {
+      _promotionExpiresAt = expiry;
+    }
     final currencyCode = draft['currency'] as String?;
     if (currencyCode != null) {
       _currency = LocaleCurrency.byCode(currencyCode) ?? _currency;
@@ -97,6 +104,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
       'price': _price.text,
       'tags': _tags.text,
       'pageKind': _pageKind,
+      'expiresAt': _promotionExpiresAt?.toIso8601String(),
       'currency': _currency.code,
       'cuisines': _cuisines.toList(),
       'restaurantId': restaurant?.id,
@@ -134,15 +142,15 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
 
   Future<void> _publish() async {
     FocusScope.of(context).unfocus();
-    final error =
-        await ref.read(createPostControllerProvider.notifier).submit(
-              dishName: _dish.text,
-              caption: _caption.text,
-              price: double.tryParse(_price.text.replaceAll(',', '.')),
-              currencyCode: _currency.code,
-              tags: _parseTags(),
-              pageKind: PagePostKind.fromKey(_pageKind),
-            );
+    final error = await ref.read(createPostControllerProvider.notifier).submit(
+          dishName: _dish.text,
+          caption: _caption.text,
+          price: double.tryParse(_price.text.replaceAll(',', '.')),
+          currencyCode: _currency.code,
+          tags: _parseTags(),
+          pageKind: PagePostKind.fromKey(_pageKind),
+          expiresAt: _promotionExpiresAt,
+        );
     if (!mounted) return;
     if (error != null) {
       AppSnackbar.error(context, error);
@@ -151,7 +159,10 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
       _caption.clear();
       _price.clear();
       _tags.clear();
-      setState(_cuisines.clear);
+      setState(() {
+        _promotionExpiresAt = null;
+        _cuisines.clear();
+      });
       await _drafts.clear();
       if (!mounted) return;
       AppSnackbar.success(context, 'Posted!');
@@ -164,10 +175,12 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
     final theme = Theme.of(context);
     final state = ref.watch(createPostControllerProvider);
     final controller = ref.read(createPostControllerProvider.notifier);
-    final identity = ref.watch(pageIdentityProvider);
-    final actingAsPage = identity.actingAsPage;
-    final ownedId = identity.ownedRestaurantId;
-    if (actingAsPage && ownedId != null && state.restaurant == null) {
+    final me = ref.watch(currentUserProvider);
+    final isRestaurantAccount = me?.isBusiness == true;
+    final ownedId =
+        me?.hasVerifiedBusiness == true ? me?.ownedRestaurantId : null;
+    final actingAsPage = isRestaurantAccount && ownedId != null;
+    if (actingAsPage && state.restaurant == null) {
       final owned =
           ref.watch(restaurantControllerProvider(ownedId)).valueOrNull;
       if (owned != null) {
@@ -183,7 +196,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
         });
       }
     }
-    final restaurantLocked = actingAsPage;
+    final restaurantLocked = isRestaurantAccount;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -208,10 +221,18 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
         padding: const EdgeInsets.only(bottom: 40),
         children: [
           const SizedBox(height: AppSpacing.sm),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: PageIdentityBar(compact: true),
-          ),
+          if (isRestaurantAccount && !actingAsPage)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              child: Card(
+                color: AppColors.accentLight,
+                child: const ListTile(
+                  title: Text('Verify your restaurant to publish'),
+                  subtitle: Text(
+                      'Restaurant content is available after your claim is approved.'),
+                ),
+              ),
+            ),
           if (actingAsPage) ...[
             const SizedBox(height: AppSpacing.sm),
             Padding(
@@ -223,7 +244,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                     spacing: 8,
                     children: [
                       ChoiceChip(
-                        label: const Text('Plate'),
+                        label: const Text('New post'),
                         selected: _pageKind == 'plate',
                         onSelected: (_) {
                           setState(() => _pageKind = 'plate');
@@ -231,7 +252,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                         },
                       ),
                       ChoiceChip(
-                        label: const Text('Promo'),
+                        label: const Text('Promotion'),
                         selected: _pageKind == 'promo',
                         onSelected: (_) {
                           setState(() => _pageKind = 'promo');
@@ -246,6 +267,23 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                           _scheduleDraftSave();
                         },
                       ),
+                      if (isRestaurantAccount)
+                        ActionChip(
+                          avatar:
+                              const Icon(Icons.auto_awesome_outlined, size: 18),
+                          label: const Text('Story'),
+                          onPressed: () async {
+                            final image = await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                              imageQuality: 90,
+                            );
+                            if (image == null || !context.mounted) return;
+                            await context.push(
+                              Routes.storyEdit,
+                              extra: StoryEditArgs(image),
+                            );
+                          },
+                        ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -327,13 +365,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                   onTap: restaurantLocked
                       ? null
                       : () async {
-                    final restaurant =
-                        await RestaurantPickerSheet.show(context);
-                    if (restaurant != null) {
-                      controller.setRestaurant(restaurant);
-                      _scheduleDraftSave();
-                    }
-                  },
+                          final restaurant =
+                              await RestaurantPickerSheet.show(context);
+                          if (restaurant != null) {
+                            controller.setRestaurant(restaurant);
+                            _scheduleDraftSave();
+                          }
+                        },
                 ),
                 const Divider(),
                 const SizedBox(height: AppSpacing.sm),
@@ -364,23 +402,59 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                   maxLength: 2200,
                   textCapitalization: TextCapitalization.sentences,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                const _SectionLabel('Rate dish'),
-                Text(
-                  'Optional. If you rate, tag a restaurant first.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                if (_pageKind == 'promo') ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.event_outlined),
+                    label: Text(_promotionExpiresAt == null
+                        ? 'Add optional expiry date'
+                        : 'Expires ${MaterialLocalizations.of(context).formatMediumDate(_promotionExpiresAt!)}'),
+                    onPressed: () async {
+                      final now = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _promotionExpiresAt ??
+                            now.add(const Duration(days: 7)),
+                        firstDate: DateTime(now.year, now.month, now.day),
+                        lastDate: DateTime(now.year + 2),
+                      );
+                      if (picked != null) {
+                        setState(() => _promotionExpiresAt = picked);
+                        _scheduleDraftSave();
+                      }
+                    },
                   ),
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                StarRatingInput(
-                  value: state.rating,
-                  onChanged: controller.setRating,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                const _SectionLabel('Price paid'),
+                  if (_promotionExpiresAt != null)
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _promotionExpiresAt = null);
+                        _scheduleDraftSave();
+                      },
+                      child: const Text('Remove expiry date'),
+                    ),
+                ],
+                const SizedBox(height: AppSpacing.sm),
+                // A restaurant cannot rate its own food.
+                if (!isRestaurantAccount) ...[
+                  const _SectionLabel('Rate dish'),
+                  Text(
+                    'Optional. If you rate, tag a restaurant first.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  StarRatingInput(
+                    value: state.rating,
+                    onChanged: controller.setRating,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                _SectionLabel(isRestaurantAccount ? 'Price' : 'Price paid'),
                 Text(
-                  'Optional. Pick the currency you paid in.',
+                  isRestaurantAccount
+                      ? 'Optional. Pick the currency you charge in.'
+                      : 'Optional. Pick the currency you paid in.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -495,8 +569,22 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                 AppButton(
                   label: 'Publish',
                   isLoading: state.isSubmitting,
-                  onPressed: state.canSubmit ? _publish : null,
+                  onPressed:
+                      state.canSubmit && (!isRestaurantAccount || actingAsPage)
+                          ? _publish
+                          : null,
                 ),
+                if (isRestaurantAccount && !actingAsPage)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
+                    child: Text(
+                      'Your restaurant must be verified before it can publish.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 if (!state.canSubmit && !state.isSubmitting) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text(

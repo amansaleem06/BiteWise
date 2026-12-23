@@ -146,6 +146,7 @@ class FirebaseCreatePostRepository implements CreatePostRepository {
     required List<String> tags,
     bool asRestaurantPage = false,
     PagePostKind pageKind = PagePostKind.plate,
+    DateTime? expiresAt,
     void Function(double progress)? onProgress,
   }) async {
     final user = _user;
@@ -201,6 +202,8 @@ class FirebaseCreatePostRepository implements CreatePostRepository {
       'restaurantName': taggedName,
       if (postingAsPage && taggedId.isNotEmpty) 'asRestaurantId': taggedId,
       if (postingAsPage) 'pageKind': pageKind.key,
+      if (postingAsPage && pageKind == PagePostKind.promo && expiresAt != null)
+        'expiresAt': Timestamp.fromDate(expiresAt.add(const Duration(days: 1))),
       if (!postingAsPage && taggedId.isNotEmpty) ...{
         'mentionApproved': false,
         'mentionHidden': false,

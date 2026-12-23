@@ -67,7 +67,13 @@ service cloud.firestore {
     function canMessageUser(uid) {
       let peer = get(/databases/$(database)/documents/publicProfiles/$(uid)).data;
       let privacy = peer.get('messagePrivacy', 'everyone');
-      return canInteract(uid) && personalMessageAllowed(uid) && (privacy == 'everyone'
+      let verifiedRestaurant = peer.get('role', '') == 'restaurantOwner'
+        && peer.get('ownedRestaurantId', '') is string
+        && peer.get('ownedRestaurantId', '') != ''
+        && exists(/databases/$(database)/documents/restaurants/$(peer.ownedRestaurantId))
+        && get(/databases/$(database)/documents/restaurants/$(peer.ownedRestaurantId)).data.ownerId == uid;
+      return canInteract(uid) && personalMessageAllowed(uid)
+        && (verifiedRestaurant || privacy == 'everyone'
         || (privacy == 'followers'
           && exists(/databases/$(database)/documents/users/$(uid)/followers/$(request.auth.uid))));
     }
@@ -365,11 +371,29 @@ service cloud.firestore {
         && request.resource.data.read == true;
     }
 
+    // The listing names the caller as owner. Used where a missing listing or a
+    // legacy account must not cause an error.
+    function isListedOwner(restaurantId) {
+      return restaurantId is string && restaurantId.size() > 0
+        && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
+        && get(/databases/$(database)/documents/restaurants/$(restaurantId))
+            .data.get('ownerId', null) == request.auth.uid;
+    }
+
     function ownsRestaurant(restaurantId) {
+      let account = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
       return isSignedIn()
         && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
+        && account.role == 'restaurantOwner'
+        // Legacy verified accounts may predate the explicit status field;
+        // their existing owner link is still authoritative.
+        && account.get('businessVerificationStatus',
+            account.get('ownedRestaurantId', '') == '' ? 'pending' : 'verified') == 'verified'
+        && account.get('ownedRestaurantId', '') == restaurantId
         && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerId
-            == request.auth.uid;
+            == request.auth.uid
+        && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data
+            .get('claimed', false) == true;
     }
 
     // ---------- Posts ----------
@@ -390,17 +414,30 @@ service cloud.firestore {
         && request.resource.data.commentCount == 0
         && request.resource.data.shareCount == 0
         && request.resource.data.trendingScore == 0
+        // Only the owner may publish as a restaurant page. Older app versions
+        // still let owners post personally, so that stays allowed here.
+        && (request.resource.data.get('asRestaurantId', '') == ''
+          || isListedOwner(request.resource.data.asRestaurantId))
+        && (!('expiresAt' in request.resource.data)
+          || (request.resource.data.get('pageKind', '') == 'promo'
+            && request.resource.data.get('asRestaurantId', '') is string
+            && request.resource.data.expiresAt is timestamp
+            && request.resource.data.expiresAt > request.time))
         && (!('rating' in request.resource.data)
             || request.resource.data.rating == null
             || (request.resource.data.rating >= 1.0
                 && request.resource.data.rating <= 5.0
-                && request.resource.data.restaurantId.size() >= 1));
+                && request.resource.data.restaurantId.size() >= 1
+                && !isListedOwner(request.resource.data.restaurantId)));
 
       allow update: if canParticipate() && canInteract(resource.data.authorId)
         && !resource.data.get('moderationHidden', false)
         && request.resource.data.get('moderationHidden', false) == resource.data.get('moderationHidden', false) && (
         (request.auth.uid == resource.data.authorId
           && request.resource.data.authorId == resource.data.authorId
+          && request.resource.data.get('rating', null) == resource.data.get('rating', null)
+          && request.resource.data.get('restaurantId', '') == resource.data.get('restaurantId', '')
+          && request.resource.data.get('asRestaurantId', '') == resource.data.get('asRestaurantId', '')
           && request.resource.data.likeCount == resource.data.likeCount
           && request.resource.data.commentCount == resource.data.commentCount
           && request.resource.data.shareCount == resource.data.shareCount)
@@ -519,6 +556,20 @@ service cloud.firestore {
             && request.resource.data.claimCode == resource.data.claimCode);
         allow delete: if isAdmin()
           || (isSelf(uid) && resource.data.status == 'pending');
+      }
+
+      // Public restaurant replies are separate from the diner-owned review.
+      match /reviewResponses/{postId} {
+        allow read: if isSignedIn();
+        allow create, update: if ownsRestaurant(restaurantId)
+          && get(/databases/$(database)/documents/posts/$(postId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/posts/$(postId)).data.rating is number
+          && request.resource.data.keys().hasOnly(['response', 'updatedAt'])
+          && request.resource.data.response is string
+          && request.resource.data.response.size() >= 1
+          && request.resource.data.response.size() <= 1000
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isAdmin();
       }
     }
 
@@ -639,13 +690,9 @@ service cloud.firestore {
 
     // ---------- Reservations ----------
     match /reservations/{reservationId} {
-      function restaurantOwner(restaurantId) {
-        return get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerId;
-      }
-
       allow read: if isSignedIn()
         && (request.auth.uid == resource.data.userId
-            || request.auth.uid == restaurantOwner(resource.data.restaurantId)
+            || ownsRestaurant(resource.data.restaurantId)
             || isAdmin());
 
       allow create: if isSignedIn()
@@ -669,9 +716,11 @@ service cloud.firestore {
             && (resource.data.status == 'pending'
                 || resource.data.status == 'confirmed'))
           ||
-          (request.auth.uid == restaurantOwner(resource.data.restaurantId)
-            && request.resource.data.status in
-                ['confirmed', 'rejected', 'completed'])
+          (ownsRestaurant(resource.data.restaurantId)
+            && ((resource.data.status == 'pending'
+                && request.resource.data.status in ['confirmed', 'rejected'])
+              || (resource.data.status == 'confirmed'
+                && request.resource.data.status in ['rejected', 'completed'])))
           || isAdmin()
         );
 

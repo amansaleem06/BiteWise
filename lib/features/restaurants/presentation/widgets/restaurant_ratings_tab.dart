@@ -6,12 +6,15 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../app/router/routes.dart';
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/errors/error_text.dart';
+import '../../../../core/widgets/app_snackbar.dart';
 import '../../../feed/data/models/post_model.dart';
 import '../../../feed/domain/entities/post.dart';
+import '../../../auth/presentation/providers/auth_providers.dart';
 import '../providers/restaurant_providers.dart';
 
-final restaurantRatedPostsProvider =
-    FutureProvider.autoDispose.family<List<Post>, String>((ref, restaurantId) async {
+final restaurantRatedPostsProvider = FutureProvider.autoDispose
+    .family<List<Post>, String>((ref, restaurantId) async {
   final snap = await FirebaseFirestore.instance
       .collection('posts')
       .where('restaurantId', isEqualTo: restaurantId)
@@ -24,8 +27,7 @@ final restaurantRatedPostsProvider =
     ..sort((a, b) {
       final byRating = (b.rating ?? 0).compareTo(a.rating ?? 0);
       if (byRating != 0) return byRating;
-      return (b.createdAt ?? DateTime(0))
-          .compareTo(a.createdAt ?? DateTime(0));
+      return (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0));
     });
 });
 
@@ -39,6 +41,7 @@ class RestaurantRatingsTab extends ConsumerWidget {
     final theme = Theme.of(context);
     final restaurant =
         ref.watch(restaurantControllerProvider(restaurantId)).valueOrNull;
+    final me = ref.watch(currentUserProvider);
     final rated = ref.watch(restaurantRatedPostsProvider(restaurantId));
 
     return ListView(
@@ -93,45 +96,152 @@ class RestaurantRatingsTab extends ConsumerWidget {
             return Column(
               children: [
                 for (final p in posts)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      backgroundColor:
-                          AppColors.primary.withValues(alpha: 0.15),
-                      child: Text(
-                        (p.rating ?? 0).toStringAsFixed(1),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                    title: Row(
-                      children: [
-                        Expanded(child: Text(p.authorName)),
-                        if (p.postedAsRestaurant)
-                          Icon(
-                            Icons.verified_rounded,
-                            size: 16,
-                            color: theme.colorScheme.primary,
+                  Column(
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          backgroundColor:
+                              AppColors.primary.withValues(alpha: 0.15),
+                          child: Text(
+                            (p.rating ?? 0).toStringAsFixed(1),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              color: theme.colorScheme.primary,
+                            ),
                           ),
-                      ],
-                    ),
-                    subtitle: Text(
-                      p.caption.isEmpty
-                          ? (p.dishName ?? 'Rated plate')
-                          : p.caption,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: () => context.push(Routes.postPath(p.id)),
+                        ),
+                        title: Row(
+                          children: [
+                            Expanded(child: Text(p.authorName)),
+                            if (p.postedAsRestaurant)
+                              Icon(Icons.verified_rounded,
+                                  size: 16, color: theme.colorScheme.primary),
+                          ],
+                        ),
+                        subtitle: Text(
+                          p.caption.isEmpty
+                              ? (p.dishName ?? 'Rated plate')
+                              : p.caption,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: me != null &&
+                                restaurant != null &&
+                                restaurant.isClaimed &&
+                                restaurant.ownerId == me.uid
+                            ? TextButton(
+                                onPressed: () =>
+                                    _respond(context, restaurantId, p),
+                                child: const Text('Respond'),
+                              )
+                            : null,
+                        onTap: () => context.push(Routes.postPath(p.id)),
+                      ),
+                      _ReviewResponse(restaurantId: restaurantId, postId: p.id),
+                    ],
                   ),
               ],
             );
           },
         ),
       ],
+    );
+  }
+}
+
+Future<void> _respond(
+  BuildContext context,
+  String restaurantId,
+  Post post,
+) async {
+  final doc = reviewResponseDoc(restaurantId, post.id);
+  try {
+    final existing = await doc.get();
+    if (!context.mounted) return;
+    final response = await showDialog<String>(
+      context: context,
+      builder: (_) => _ReplyDialog(
+        initialText: existing.data()?['response'] as String? ?? '',
+      ),
+    );
+    if (response == null || response.isEmpty) return;
+    await doc.set({
+      'response': response,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    if (context.mounted) AppSnackbar.success(context, 'Reply saved');
+  } catch (e) {
+    if (context.mounted) AppSnackbar.error(context, userMessageFrom(e));
+  }
+}
+
+class _ReplyDialog extends StatefulWidget {
+  const _ReplyDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_ReplyDialog> createState() => _ReplyDialogState();
+}
+
+class _ReplyDialogState extends State<_ReplyDialog> {
+  late final _controller = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Respond to review'),
+        content: TextField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: 1000,
+          maxLines: 5,
+          decoration:
+              const InputDecoration(hintText: 'Write a thoughtful reply'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _controller.text.trim()),
+            child: const Text('Save reply'),
+          ),
+        ],
+      );
+}
+
+class _ReviewResponse extends ConsumerWidget {
+  const _ReviewResponse({required this.restaurantId, required this.postId});
+
+  final String restaurantId;
+  final String postId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final response = ref
+        .watch(
+          reviewResponseProvider((restaurantId: restaurantId, postId: postId)),
+        )
+        .valueOrNull;
+    if (response == null || response.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(56, 0, 8, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          'Restaurant response: $response',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
     );
   }
 }

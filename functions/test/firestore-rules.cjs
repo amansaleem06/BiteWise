@@ -119,6 +119,45 @@ async function main(){
   await commit('owner',[patch('users/bob',{suspended:true})],true,'admin fixture suspends account');
   await commit('bob',[write('posts/suspended',post('bob'))],false,'suspended account cannot publish with existing token');
   await commit('bob',[patch('users/bob',{suspended:false})],false,'suspension cannot be self-cleared');
+  // Restaurant owner tools.
+  const soon=new Date(Date.now()+86400000).toISOString();
+  const withTime=(w,field,at)=>{w.update.fields[field]={timestampValue:at};return w;};
+  const terms={termsAcceptedVersion:'2026-09-21'};
+  const ownerData={...profile('chef'),...terms,role:'restaurantOwner',businessName:'Cafe',
+    businessVerificationStatus:'verified',ownedRestaurantId:'cafe'};
+  await commit('owner',[
+    write('users/chef',ownerData,['createdAt','updatedAt']),
+    write('publicProfiles/chef',publicProfile(ownerData),['createdAt','updatedAt']),
+    write('restaurants/cafe',{name:'Cafe',ownerId:'chef',claimed:true}),
+    write('restaurants/rival',{name:'Rival',ownerId:'someone',claimed:true}),
+    write('users/diner',{...profile('diner'),...terms},['createdAt','updatedAt']),
+    write('publicProfiles/diner',publicProfile(profile('diner')),['createdAt','updatedAt'])
+  ],true,'restaurant fixtures');
+  const cafePost=(uid,extra={})=>({...post(uid),restaurantId:'cafe',...extra});
+  const booking=()=>withTime(write('reservations/table',{userId:'diner',userName:'Diner',restaurantId:'cafe',partySize:2,status:'pending',utcOffsetMinutes:60}),'dateTime',soon);
+  await commit('diner',[booking()],true,'diner requests a table');
+  await readDoc('chef','reservations/table',true,'owner can read their bookings');
+  await readDoc('alice','reservations/table',false,'others cannot read a booking');
+  await commit('diner',[patch('reservations/table',{status:'confirmed'},['updatedAt'])],false,'diner cannot confirm their own booking');
+  await commit('chef',[patch('reservations/table',{status:'completed'},['updatedAt'])],false,'pending booking cannot skip to completed');
+  await commit('chef',[patch('reservations/table',{status:'confirmed'},['updatedAt'])],true,'owner confirms a booking');
+  await commit('diner',[patch('reservations/table',{status:'cancelled'},['updatedAt'])],true,'diner cancels a booking');
+  await commit('chef',[patch('reservations/table',{status:'confirmed'},['updatedAt'])],false,'owner cannot revive a cancelled booking');
+  await commit('diner',[write('posts/review',cafePost('diner',{rating:4}),['createdAt'])],true,'diner rates a restaurant');
+  await commit('diner',[write('posts/stub-review',{...post('diner'),restaurantId:'not-listed',rating:4},['createdAt'])],true,'rating a place without a listing still works');
+  await commit('chef',[write('posts/self-review',cafePost('chef',{rating:5}),['createdAt'])],false,'owner cannot rate their own restaurant');
+  await commit('chef',[write('posts/page-review',cafePost('chef',{rating:5,asRestaurantId:'cafe'}),['createdAt'])],false,'restaurant page cannot rate itself');
+  await commit('chef',[write('posts/plain',cafePost('chef'),['createdAt'])],true,'owner on an older app version can still post');
+  await commit('chef',[patch('posts/plain',{rating:5})],false,'owner cannot add a rating afterwards');
+  await commit('chef',[write('posts/rival-review',{...post('chef'),restaurantId:'rival',rating:3},['createdAt'])],true,'owner can rate another restaurant');
+  await commit('chef',[withTime(write('posts/offer',cafePost('chef',{asRestaurantId:'cafe',pageKind:'promo'}),['createdAt']),'expiresAt',soon)],true,'owner publishes an offer with an end date');
+  await commit('diner',[write('posts/fake-page',cafePost('diner',{asRestaurantId:'cafe'}),['createdAt'])],false,'diner cannot post as a restaurant');
+  const reply={response:'Thank you'};
+  await commit('chef',[write('restaurants/cafe/reviewResponses/review',reply,['updatedAt'])],true,'owner replies to a review');
+  await readDoc('alice','restaurants/cafe/reviewResponses/review',true,'signed-in users read review replies');
+  await commit('diner',[write('restaurants/cafe/reviewResponses/review',reply,['updatedAt'])],false,'diner cannot reply as the restaurant');
+  await commit('chef',[write('restaurants/rival/reviewResponses/rival-review',reply,['updatedAt'])],false,'owner cannot reply for another restaurant');
+  await commit('diner',[write('chats/chef_diner',{participants:['chef','diner']})],true,'diner can message a verified restaurant');
   const r=await fetch(base+'/users/alice',{headers:{Authorization:'Bearer owner'}});const data=await r.json();
   assert.equal(data.fields.phone.stringValue,'legacy phone');passed++;console.log('PASS existing phone preserved');
   console.log('All '+passed+' Firestore emulator checks passed.');

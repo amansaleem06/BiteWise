@@ -11,7 +11,6 @@ import '../../../../core/widgets/async_error_view.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../restaurants/presentation/providers/restaurant_providers.dart';
 import '../../../restaurants/presentation/widgets/claim_pending_card.dart';
-import '../../../restaurants/presentation/widgets/page_identity_bar.dart';
 import '../providers/profile_providers.dart';
 import '../widgets/owned_restaurant_banner.dart';
 import '../widgets/profile_widgets.dart';
@@ -84,10 +83,6 @@ class ProfileScreen extends ConsumerWidget {
                     SliverToBoxAdapter(
                       child: Column(
                         children: [
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                            child: PageIdentityBar(),
-                          ),
                           if (me?.isBusiness == true &&
                               pendingClaim &&
                               (me!.pendingClaimCode ?? '').isNotEmpty)

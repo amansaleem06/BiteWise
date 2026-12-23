@@ -1,6 +1,9 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../safety/presentation/providers/safety_providers.dart';
 
+import '../../../feed/data/models/post_model.dart';
+import '../../../feed/domain/entities/post.dart';
 import '../../../feed/presentation/providers/feed_providers.dart';
 import '../../data/repositories/firestore_restaurant_repository.dart';
 import '../../domain/entities/restaurant.dart';
@@ -111,3 +114,42 @@ final restaurantPostsProvider = AsyncNotifierProvider.autoDispose
     .family<RestaurantPostsController, FeedState, String>(
   RestaurantPostsController.new,
 );
+
+/// Menu updates or offers published by the restaurant page itself, newest
+/// first. Offers past their expiry date are left out.
+final restaurantPageKindPostsProvider = FutureProvider.autoDispose
+    .family<List<Post>, ({String id, PagePostKind kind})>((ref, args) async {
+  final snap = await FirebaseFirestore.instance
+      .collection('posts')
+      .where('asRestaurantId', isEqualTo: args.id)
+      .where('pageKind', isEqualTo: args.kind.key)
+      .limit(100)
+      .get();
+  final now = DateTime.now();
+  return snap.docs
+      .where((doc) => doc.data()['moderationHidden'] != true)
+      .map(PostModel.fromDoc)
+      .where((post) => post.expiresAt?.isAfter(now) ?? true)
+      .toList()
+    ..sort(
+      (a, b) => (b.createdAt ?? now).compareTo(a.createdAt ?? now),
+    );
+});
+
+/// The restaurant's public reply to one review. Null when there is none.
+final reviewResponseProvider = StreamProvider.autoDispose
+    .family<String?, ({String restaurantId, String postId})>(
+  (ref, args) => reviewResponseDoc(args.restaurantId, args.postId)
+      .snapshots()
+      .map((doc) => doc.data()?['response'] as String?),
+);
+
+DocumentReference<Map<String, dynamic>> reviewResponseDoc(
+  String restaurantId,
+  String postId,
+) =>
+    FirebaseFirestore.instance
+        .collection('restaurants')
+        .doc(restaurantId)
+        .collection('reviewResponses')
+        .doc(postId);

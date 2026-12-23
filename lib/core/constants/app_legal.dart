@@ -15,28 +15,30 @@ abstract final class AppLegal {
   static const privacyPolicyMarkdown = '''
 # Privacy Policy
 
-**Last updated:** September 21, 2026
+**Last updated:** December 24, 2026
 
 TasteBump ("we", "our") helps you discover restaurants and share food experiences. This policy explains what we collect and why.
 
 ## Information we collect
 - **Account data:** name, email, profile photo, bio.
-- **Content you create:** posts, photos, comments, ratings, messages, and reservations.
+- **Content you create:** posts, photos, stories, comments, ratings, messages (including photos and voice notes), and reservations.
+- **Food preferences:** dietary preferences you choose, and any nutrition details (such as height, weight, or goals) you saved in an earlier version of the app.
 - **Location:** when you allow it, to show nearby restaurants on the map.
 - **Device data:** push notification tokens and basic diagnostics needed to run the app.
 
 ## How we use information
 - Provide authentication, feeds, messaging, reservations, and notifications.
+- Check that photos you add to a post show food, using Google's Gemini AI.
 - Improve reliability and prevent abuse.
 - Comply with law when required.
 
 ## Sharing
-We use trusted processors such as Google Firebase (Auth, Firestore, Storage, Messaging) and Google Maps. We do not sell your personal information.
+We use trusted processors such as Google Firebase (Auth, Firestore, Storage, Messaging) and Google Maps. When you publish a post, smaller copies of its photos are sent to Google's Gemini AI service, which checks that they show food. We do not sell your personal information.
 
 ## Your choices
 - Update or remove profile content in the app.
 - Revoke location, camera, or notification permission in system settings.
-- **Delete your account** anytime under Profile → Settings → Delete account. This removes your Auth account and personal profile data; shared posts are anonymized.
+- **Delete your account** anytime under Profile → Settings → Delete account. This removes your login, profile, saved food and nutrition details, stories, comments, and messages you sent. Shared posts are anonymized.
 
 ## Contact
 Questions about privacy or support: tastewise2026@gmail.com

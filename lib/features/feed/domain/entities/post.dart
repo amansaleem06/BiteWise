@@ -86,6 +86,7 @@ class Post extends Equatable {
     this.previewCommentAuthor,
     this.previewCommentText,
     this.createdAt,
+    this.expiresAt,
   });
 
   final String id;
@@ -151,13 +152,15 @@ class Post extends Equatable {
   }
 
   /// Name diners should see — restaurant name for official page posts.
-  String get publicAuthorName => postedAsRestaurant && restaurantName.trim().isNotEmpty
-      ? restaurantName
-      : authorName;
+  String get publicAuthorName =>
+      postedAsRestaurant && restaurantName.trim().isNotEmpty
+          ? restaurantName
+          : authorName;
   final String? previewCommentAuthor;
   final String? previewCommentText;
 
   final DateTime? createdAt;
+  final DateTime? expiresAt;
 
   bool get hasRestaurant => restaurantName.trim().isNotEmpty;
 
@@ -205,10 +208,10 @@ class Post extends Equatable {
         pageKind: pageKind,
         mentionApproved: mentionApproved ?? this.mentionApproved,
         mentionHidden: mentionHidden ?? this.mentionHidden,
-        previewCommentAuthor:
-            previewCommentAuthor ?? this.previewCommentAuthor,
+        previewCommentAuthor: previewCommentAuthor ?? this.previewCommentAuthor,
         previewCommentText: previewCommentText ?? this.previewCommentText,
         createdAt: createdAt,
+        expiresAt: expiresAt,
       );
 
   @override
@@ -227,5 +230,6 @@ class Post extends Equatable {
         mentionHidden,
         previewCommentAuthor,
         previewCommentText,
+        expiresAt,
       ];
 }

@@ -159,10 +159,10 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
     String? currencyCode,
     required List<String> tags,
     PagePostKind pageKind = PagePostKind.plate,
+    DateTime? expiresAt,
   }) async {
     if (!state.canSubmit) {
-      return state.submitBlockedReason ??
-          'Add at least one photo to publish.';
+      return state.submitBlockedReason ?? 'Add at least one photo to publish.';
     }
     if (state.rating != null && state.restaurant == null) {
       return 'Tag a restaurant to publish a rating.';
@@ -171,9 +171,8 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
 
     // AI gate: this is a food app — photos must actually show food.
     // Fail-open on outages; only a confident "not food" blocks the post.
-    final foodCheck = await ref
-        .read(foodVisionServiceProvider)
-        .checkPostImages(state.images);
+    final foodCheck =
+        await ref.read(foodVisionServiceProvider).checkPostImages(state.images);
     if (!foodCheck.allFood) {
       state = state.copyWith(isSubmitting: false);
       final which = foodCheck.failedIndexes.length == 1
@@ -183,18 +182,20 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
           'Please share a picture of your meal, drink, or menu.';
     }
 
+    final actingAsPage = ref.read(pageIdentityProvider).actingAsPage;
     try {
       await ref.read(createPostRepositoryProvider).publishPost(
             images: state.images,
             restaurant: state.restaurant,
             dishName: dishName,
             caption: caption,
-            rating: state.rating,
+            rating: actingAsPage ? null : state.rating,
             price: price,
             currencyCode: currencyCode,
             tags: tags,
-            asRestaurantPage: ref.read(pageIdentityProvider).actingAsPage,
+            asRestaurantPage: actingAsPage,
             pageKind: pageKind,
+            expiresAt: expiresAt,
             onProgress: (p) => state = state.copyWith(progress: p),
           );
       ref.invalidate(feedControllerProvider(FeedTab.forYou));
@@ -202,6 +203,9 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
       final pageId = ref.read(pageIdentityProvider).ownedRestaurantId;
       if (pageId != null) {
         ref.invalidate(restaurantPostsProvider(pageId));
+        ref.invalidate(
+          restaurantPageKindPostsProvider((id: pageId, kind: pageKind)),
+        );
         ref.invalidate(restaurantControllerProvider(pageId));
       }
       final uid = ref.read(currentUserProvider)?.uid;

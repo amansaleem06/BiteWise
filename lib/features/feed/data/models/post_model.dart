@@ -51,6 +51,7 @@ abstract final class PostModel {
       previewCommentAuthor: data['latestCommentAuthor'] as String?,
       previewCommentText: data['latestCommentText'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      expiresAt: (data['expiresAt'] as Timestamp?)?.toDate(),
     );
   }
 }
