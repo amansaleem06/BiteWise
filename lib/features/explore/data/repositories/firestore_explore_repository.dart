@@ -9,6 +9,7 @@ import '../../../feed/domain/entities/post.dart';
 import '../../../restaurants/data/models/restaurant_model.dart';
 import '../../../restaurants/domain/entities/restaurant.dart';
 import '../../domain/repositories/explore_repository.dart';
+import '../../domain/services/map_clusterer.dart';
 import '../../domain/services/trending_ranker.dart';
 
 class FirestoreExploreRepository implements ExploreRepository {
@@ -295,6 +296,60 @@ class FirestoreExploreRepository implements ExploreRepository {
         .toList()
       ..sort((a, b) => squaredDistance(a).compareTo(squaredDistance(b)));
     return restaurants.take(limit).toList();
+  }
+
+  @override
+  Future<({List<Restaurant> restaurants, bool complete})>
+      fetchRestaurantsInArea(MapArea area, {int limit = 500}) async {
+    // Points sort by latitude first, so this reads one horizontal band using
+    // the index Firestore already keeps, then trims it to the visible width.
+    final snap = await _firestore
+        .collection('restaurants')
+        .where(
+          'location',
+          isGreaterThanOrEqualTo: GeoPoint(area.south, -180),
+          isLessThanOrEqualTo: GeoPoint(area.north, 180),
+        )
+        .limit(limit)
+        .get();
+    return (
+      restaurants: snap.docs
+          .map(RestaurantModel.fromDoc)
+          .where((r) => r.hasLocation && area.contains(r.latitude!, r.longitude!))
+          .toList(),
+      complete: snap.docs.length < limit,
+    );
+  }
+
+  @override
+  Future<String?> fetchMapPhotoUrl(Restaurant restaurant) async {
+    final snap = await _firestore
+        .collection('posts')
+        .where('restaurantId', isEqualTo: restaurant.id)
+        .orderBy('createdAt', descending: true)
+        .limit(5)
+        .get();
+    if (snap.docs.isEmpty) return null;
+    final visibility = await ContentVisibility.load(_firestore);
+    final posts =
+        snap.docs.where(visibility.allows).map(PostModel.fromDoc).toList();
+    final suspended = await _suspendedAuthorIds(posts);
+    for (final post in posts) {
+      if (suspended.contains(post.authorId)) continue;
+      final public = post.postedAsRestaurant ||
+          post.visibleOnMentions(
+            approvalRequired:
+                restaurant.guestFeedMode == GuestFeedMode.approved,
+            viewerIsOwner: false,
+          );
+      if (!public) continue;
+      for (final media in post.media) {
+        final url =
+            media.type == MediaType.image ? media.url : media.thumbnailUrl;
+        if (url != null && url.isNotEmpty) return url;
+      }
+    }
+    return null;
   }
 
   @override

@@ -1,6 +1,7 @@
 import '../../../auth/domain/entities/app_user.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../restaurants/domain/entities/restaurant.dart';
+import '../services/map_clusterer.dart';
 
 enum RankingPeriod {
   day,
@@ -55,4 +56,12 @@ abstract interface class ExploreRepository {
     required double longitude,
     int limit,
   });
+
+  /// Restaurants inside [area]. `complete` is false when the area holds more
+  /// than [limit], so the viewer has to zoom in to see them all.
+  Future<({List<Restaurant> restaurants, bool complete})>
+      fetchRestaurantsInArea(MapArea area, {int limit});
+
+  /// Photo for a restaurant's map marker, taken from its newest visible post.
+  Future<String?> fetchMapPhotoUrl(Restaurant restaurant);
 }
