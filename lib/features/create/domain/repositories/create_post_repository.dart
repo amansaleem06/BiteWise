@@ -28,7 +28,7 @@ abstract interface class CreatePostRepository {
     required List<String> tags,
     bool asRestaurantPage = false,
     PagePostKind pageKind = PagePostKind.plate,
+    DateTime? expiresAt,
     void Function(double progress)? onProgress,
   });
 }
-

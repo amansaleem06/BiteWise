@@ -26,7 +26,8 @@ class PageIdentity {
 }
 
 class PageIdentityController extends StateNotifier<PageIdentity> {
-  PageIdentityController(this._ownedRestaurantId)
+  PageIdentityController(this._ownedRestaurantId,
+      {this.forceRestaurant = false})
       : super(
           PageIdentity(
             preferPersonal: false,
@@ -37,10 +38,12 @@ class PageIdentityController extends StateNotifier<PageIdentity> {
   }
 
   final String? _ownedRestaurantId;
+  final bool forceRestaurant;
 
   Future<void> _hydrate() async {
     final prefs = await SharedPreferences.getInstance();
-    final prefer = prefs.getBool(_kPreferPersonal) ?? false;
+    final prefer =
+        forceRestaurant ? false : (prefs.getBool(_kPreferPersonal) ?? false);
     if (!mounted) return;
     state = PageIdentity(
       preferPersonal: prefer,
@@ -49,6 +52,7 @@ class PageIdentityController extends StateNotifier<PageIdentity> {
   }
 
   Future<void> setPreferPersonal(bool value) async {
+    if (forceRestaurant) value = false;
     state = PageIdentity(
       preferPersonal: value,
       ownedRestaurantId: _ownedRestaurantId,
@@ -61,10 +65,9 @@ class PageIdentityController extends StateNotifier<PageIdentity> {
 final pageIdentityProvider =
     StateNotifierProvider<PageIdentityController, PageIdentity>((ref) {
   final me = ref.watch(currentUserProvider);
-  final owned = me != null && me.hasVerifiedBusiness
-      ? me.ownedRestaurantId
-      : null;
-  return PageIdentityController(owned);
+  final owned =
+      me != null && me.hasVerifiedBusiness ? me.ownedRestaurantId : null;
+  return PageIdentityController(owned, forceRestaurant: me?.isBusiness == true);
 });
 
 final actingPageVoiceProvider = FutureProvider<RestaurantPageVoice?>((ref) {

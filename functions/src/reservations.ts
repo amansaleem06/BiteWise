@@ -11,14 +11,22 @@ import {
 
 const db = () => getFirestore();
 
-function formatWhen(dateTime: FirebaseFirestore.Timestamp): string {
-  return dateTime.toDate().toLocaleString("en-US", {
+/** Formats the booked local time. Older bookings have no offset, so say UTC. */
+function formatWhen(
+  dateTime: FirebaseFirestore.Timestamp,
+  utcOffsetMinutes?: unknown,
+): string {
+  const known = typeof utcOffsetMinutes === "number" && Math.abs(utcOffsetMinutes) <= 14 * 60;
+  const local = new Date(dateTime.toMillis() + (known ? utcOffsetMinutes : 0) * 60_000);
+  const text = local.toLocaleString("en-US", {
+    timeZone: "UTC",
     weekday: "short",
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
   });
+  return known ? text : `${text} UTC`;
 }
 
 export const onReservationStatusChanged = onDocumentUpdated(
@@ -40,7 +48,7 @@ export const onReservationStatusChanged = onDocumentUpdated(
             ? "completed"
             : "updated";
 
-    const when = after.dateTime ? ` for ${formatWhen(after.dateTime)}` : "";
+    const when = after.dateTime ? ` for ${formatWhen(after.dateTime, after.utcOffsetMinutes)}` : "";
 
     await db().collection(`users/${after.userId}/notifications`).add({
       type: "reservation",
@@ -76,7 +84,7 @@ export const onReservationRequested = onDocumentCreated(
       postId: null,
       postMediaUrl: null,
       text: `requested a table for ${r.partySize ?? "?"}${
-        r.dateTime ? ` on ${formatWhen(r.dateTime)}` : ""
+        r.dateTime ? ` on ${formatWhen(r.dateTime, r.utcOffsetMinutes)}` : ""
       }`,
       read: false,
       createdAt: FieldValue.serverTimestamp(),

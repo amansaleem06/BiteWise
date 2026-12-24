@@ -14,6 +14,7 @@ import '../../../safety/domain/repositories/safety_repository.dart';
 import '../../../safety/presentation/widgets/safety_actions.dart';
 import '../../domain/entities/story.dart';
 import '../providers/story_providers.dart';
+import '../widgets/story_media.dart';
 
 class StoryViewerArgs {
   const StoryViewerArgs({
@@ -53,9 +54,8 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
   @override
   void initState() {
     super.initState();
-    _authorIndex = _rings.isEmpty
-        ? 0
-        : widget.args.startIndex.clamp(0, _rings.length - 1);
+    _authorIndex =
+        _rings.isEmpty ? 0 : widget.args.startIndex.clamp(0, _rings.length - 1);
     _authorPages = PageController(initialPage: _authorIndex);
     _likeCount = _rings.isEmpty ? 0 : _story.likeCount;
     _progress = AnimationController(
@@ -213,9 +213,9 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
           return Stack(
             fit: StackFit.expand,
             children: [
-              CachedNetworkImage(
-                imageUrl: story.mediaUrl,
-                fit: BoxFit.cover,
+              StoryMedia(
+                key: ValueKey(story.id),
+                storyId: story.id,
               ),
               const DecoratedBox(
                 decoration: BoxDecoration(
@@ -326,7 +326,10 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
                                 if (value == 'report') {
                                   await SafetyActions.report(
                                     context,
-                                    ref,
+                                    ProviderScope.containerOf(
+                                      context,
+                                      listen: false,
+                                    ),
                                     type: ReportTargetType.story,
                                     targetId: story.id,
                                     targetUserId: story.authorId,
@@ -334,7 +337,10 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
                                 } else if (value == 'block') {
                                   await SafetyActions.blockUser(
                                     context,
-                                    ref,
+                                    ProviderScope.containerOf(
+                                      context,
+                                      listen: false,
+                                    ),
                                     uid: story.authorId,
                                     name: ring.authorName,
                                   );
@@ -401,7 +407,8 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.cream.withValues(alpha: 0.16),
+                                  color:
+                                      AppColors.cream.withValues(alpha: 0.16),
                                   borderRadius: BorderRadius.circular(99),
                                 ),
                                 child: Text(
@@ -559,6 +566,20 @@ class _StoryCommentsSheetState extends ConsumerState<_StoryCommentsSheet> {
                     itemBuilder: (context, i) {
                       final c = items[i];
                       return ListTile(
+                        onLongPress:
+                            c.authorId == ref.read(currentUserProvider)?.uid
+                                ? null
+                                : () => SafetyActions.report(
+                                      context,
+                                      ProviderScope.containerOf(
+                                        context,
+                                        listen: false,
+                                      ),
+                                      type: ReportTargetType.comment,
+                                      targetId:
+                                          'stories/${widget.storyId}/comments/${c.id}',
+                                      targetUserId: c.authorId,
+                                    ),
                         contentPadding: EdgeInsets.zero,
                         leading: CircleAvatar(
                           radius: 16,

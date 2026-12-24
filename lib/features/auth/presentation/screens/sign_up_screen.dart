@@ -1,3 +1,4 @@
+import '../widgets/terms_acceptance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -71,7 +72,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         Text(AppStrings.signUp, style: theme.textTheme.headlineLarge),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          'Choose how you\'ll use TasteWise',
+          'Choose your account type',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -81,12 +82,12 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           segments: const [
             ButtonSegment(
               value: UserRole.user,
-              label: Text('Foodie'),
+              label: Text('Personal account'),
               icon: Icon(Icons.person_outline_rounded),
             ),
             ButtonSegment(
               value: UserRole.restaurantOwner,
-              label: Text('Business'),
+              label: Text('Restaurant account'),
               icon: Icon(Icons.storefront_outlined),
             ),
           ],
@@ -164,8 +165,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
+        const LegalConsentNotice(),
+        const SizedBox(height: AppSpacing.sm),
         AppButton(
-          label: isBusiness ? 'Create business account' : AppStrings.signUp,
+          label: isBusiness ? 'Create restaurant account' : AppStrings.signUp,
           isLoading: authState.isLoading,
           onPressed: _submit,
         ),

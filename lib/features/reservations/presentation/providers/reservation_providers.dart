@@ -13,6 +13,13 @@ final myReservationsProvider =
   (ref) => ref.read(reservationRepositoryProvider).watchMine(),
 );
 
+/// Live bookings for the owner's restaurant, from today onwards.
+final restaurantReservationsProvider =
+    StreamProvider.autoDispose.family<List<Reservation>, String>(
+  (ref, restaurantId) =>
+      ref.read(reservationRepositoryProvider).watchForRestaurant(restaurantId),
+);
+
 /// Booking form submission state.
 class BookingController extends AutoDisposeAsyncNotifier<void> {
   @override

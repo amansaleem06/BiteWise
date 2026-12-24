@@ -1,3 +1,7 @@
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import '../../../../core/errors/error_text.dart';
+import 'avatar_crop_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +28,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _bio;
-  late final TextEditingController _phone;
   final _dietary = <DietaryPreference>{};
 
   @override
@@ -33,7 +36,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final user = ref.read(currentUserProvider);
     _name = TextEditingController(text: user?.displayName ?? '');
     _bio = TextEditingController(text: user?.bio ?? '');
-    _phone = TextEditingController(text: user?.phone ?? '');
     _dietary.addAll(user?.dietaryPreferences ?? const []);
   }
 
@@ -41,7 +43,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   void dispose() {
     _name.dispose();
     _bio.dispose();
-    _phone.dispose();
     super.dispose();
   }
 
@@ -50,7 +51,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final ok = await ref.read(editProfileControllerProvider.notifier).save(
           displayName: _name.text,
           bio: _bio.text,
-          phone: _phone.text,
           dietaryPreferences: _dietary.toList(),
         );
     if (!mounted) return;
@@ -63,10 +63,89 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   }
 
   Future<void> _changeAvatar() async {
-    final ok = await ref
-        .read(editProfileControllerProvider.notifier)
-        .pickAndUploadAvatar();
-    if (ok && mounted) AppSnackbar.success(context, 'Photo updated');
+    XFile? cropped;
+    try {
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 90,
+      );
+      if (image == null || !mounted) return;
+      if (await image.length() > 20 * 1024 * 1024) {
+        throw const FormatException(
+          'Please choose a photo smaller than 20 MB.',
+        );
+      }
+      if (!mounted) return;
+      cropped = await Navigator.of(context).push<XFile>(
+        MaterialPageRoute(
+          builder: (_) => AvatarCropScreen(image: image),
+        ),
+      );
+      if (cropped == null || !mounted) return;
+      final ok = await ref
+          .read(editProfileControllerProvider.notifier)
+          .uploadAvatar(cropped);
+      if (!mounted) return;
+      if (ok) {
+        AppSnackbar.success(context, 'Photo updated');
+      } else {
+        final error = ref.read(editProfileControllerProvider).error;
+        AppSnackbar.error(
+          context,
+          error == null
+              ? 'Photo upload failed. Please retry.'
+              : userMessageFrom(error),
+        );
+      }
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, userMessageFrom(e));
+    } finally {
+      if (cropped != null) {
+        try {
+          await File(cropped.path).delete();
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> _removeAvatar() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove profile photo?'),
+        content: const Text(
+          'Your default profile avatar will be shown instead.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove photo'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ok =
+        await ref.read(editProfileControllerProvider.notifier).removeAvatar();
+    if (!mounted) return;
+    if (ok) {
+      AppSnackbar.success(context, 'Profile photo removed');
+    } else {
+      final error = ref.read(editProfileControllerProvider).error;
+      AppSnackbar.error(
+        context,
+        error == null
+            ? 'Could not remove photo. Please retry.'
+            : userMessageFrom(error),
+      );
+    }
   }
 
   @override
@@ -113,8 +192,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                               color: AppColors.primary,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color:
-                                    Theme.of(context).colorScheme.surface,
+                                color: Theme.of(context).colorScheme.surface,
                                 width: 2,
                               ),
                             ),
@@ -128,6 +206,27 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TextButton.icon(
+                      onPressed: saving ? null : _changeAvatar,
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: Text(
+                        user.photoUrl == null ? 'Add photo' : 'Change photo',
+                      ),
+                    ),
+                    if (user.photoUrl != null) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      TextButton.icon(
+                        onPressed: saving ? null : _removeAvatar,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: const Text('Remove photo'),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 Form(
@@ -145,17 +244,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                         controller: _bio,
                         maxLines: 3,
                         maxLength: 160,
+                        validator: (value) => (value?.trim().length ?? 0) > 160
+                            ? 'Bio must be 160 characters or fewer'
+                            : null,
                         decoration: const InputDecoration(labelText: 'Bio'),
                         textCapitalization: TextCapitalization.sentences,
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      AppTextField(
-                        label: 'Phone (for calls)',
-                        controller: _phone,
-                        keyboardType: TextInputType.phone,
-                        validator: Validators.optionalPhone,
-                        textInputAction: TextInputAction.done,
-                      ),
                     ],
                   ),
                 ),
@@ -171,10 +266,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'TasteWise boosts matching plates and restaurants in your feed.',
+                    'TasteBump boosts matching plates and restaurants in your feed.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                   ),
                 ),

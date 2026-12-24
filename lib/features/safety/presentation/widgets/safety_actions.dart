@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/constants/app_legal.dart';
+import '../../../../core/constants/app_strings.dart';
 import '../../../../core/constants/contact_support.dart';
 import '../../../../core/errors/error_text.dart';
 import '../../../../core/widgets/app_snackbar.dart';
@@ -25,7 +28,7 @@ abstract final class SafetyActions {
 
   static Future<void> report(
     BuildContext context,
-    WidgetRef ref, {
+    ProviderContainer container, {
     required ReportTargetType type,
     required String targetId,
     required String targetUserId,
@@ -75,7 +78,7 @@ abstract final class SafetyActions {
     if (reason == null || !context.mounted) return;
 
     try {
-      await ref.read(safetyRepositoryProvider).report(
+      await container.read(safetyRepositoryProvider).report(
             type: type,
             targetId: targetId,
             targetUserId: targetUserId,
@@ -102,7 +105,7 @@ abstract final class SafetyActions {
                   Navigator.pop(ctx);
                   ContactSupport.email(
                     context,
-                    subject: 'TasteWise report',
+                    subject: 'TasteBump report',
                   );
                 },
                 child: const Text('Email support'),
@@ -115,16 +118,17 @@ abstract final class SafetyActions {
           ),
         );
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      _logSafetyFailure('report', e, stackTrace);
       if (context.mounted) {
-        AppSnackbar.error(context, userMessageFrom(e));
+        AppSnackbar.error(context, _safetyErrorMessage(e));
       }
     }
   }
 
   static Future<void> blockUser(
     BuildContext context,
-    WidgetRef ref, {
+    ProviderContainer container, {
     required String uid,
     String name = 'this user',
   }) async {
@@ -133,7 +137,7 @@ abstract final class SafetyActions {
       builder: (ctx) => AlertDialog(
         title: const Text('Block this user?'),
         content: Text(
-          'You won’t see $name’s posts or messages. You can unblock them later from their profile.',
+          'You won’t see $name’s posts or messages. You can unblock them later in Settings → Blocked accounts.',
         ),
         actions: [
           TextButton(
@@ -150,40 +154,71 @@ abstract final class SafetyActions {
     if (confirmed != true || !context.mounted) return;
 
     try {
-      await ref.read(safetyRepositoryProvider).blockUser(uid);
-      ref.invalidate(feedControllerProvider(FeedTab.forYou));
-      ref.invalidate(feedControllerProvider(FeedTab.following));
-      ref.invalidate(feedControllerProvider(FeedTab.palette));
-      ref.invalidate(chatsProvider);
-      ref.invalidate(userPostsProvider(uid));
+      await container.read(safetyRepositoryProvider).blockUser(uid);
+      container.invalidate(feedControllerProvider(FeedTab.forYou));
+      container.invalidate(feedControllerProvider(FeedTab.following));
+      container.invalidate(feedControllerProvider(FeedTab.palette));
+      container.invalidate(chatsProvider);
+      container.invalidate(userPostsProvider(uid));
       if (context.mounted) {
         AppSnackbar.success(context, 'User blocked');
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      _logSafetyFailure('block user', e, stackTrace);
       if (context.mounted) {
-        AppSnackbar.error(context, userMessageFrom(e));
+        AppSnackbar.error(context, _safetyErrorMessage(e));
       }
     }
   }
 
   static Future<void> unblockUser(
     BuildContext context,
-    WidgetRef ref, {
+    ProviderContainer container, {
     required String uid,
   }) async {
     try {
-      await ref.read(safetyRepositoryProvider).unblockUser(uid);
-      ref.invalidate(feedControllerProvider(FeedTab.forYou));
-      ref.invalidate(feedControllerProvider(FeedTab.following));
-      ref.invalidate(feedControllerProvider(FeedTab.palette));
-      ref.invalidate(chatsProvider);
+      await container.read(safetyRepositoryProvider).unblockUser(uid);
+      container.invalidate(feedControllerProvider(FeedTab.forYou));
+      container.invalidate(feedControllerProvider(FeedTab.following));
+      container.invalidate(feedControllerProvider(FeedTab.palette));
       if (context.mounted) {
         AppSnackbar.success(context, 'User unblocked');
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      _logSafetyFailure('unblock user', e, stackTrace);
       if (context.mounted) {
-        AppSnackbar.error(context, userMessageFrom(e));
+        AppSnackbar.error(context, _safetyErrorMessage(e));
       }
     }
+  }
+
+  static void _logSafetyFailure(
+    String action,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    debugPrint('Safety action failed ($action): $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+
+  static String _safetyErrorMessage(Object error) {
+    final message = userMessageFrom(error);
+    if (error is FirebaseException) {
+      return '$message (${error.code})';
+    }
+    if (error is StateError) {
+      final detail =
+          error.message.toString().replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+      if (detail.isNotEmpty) {
+        final shortened =
+            detail.length > 140 ? '${detail.substring(0, 137)}…' : detail;
+        return 'Safety action failed: $shortened';
+      }
+    }
+    if (message == AppStrings.genericError) {
+      return 'Could not complete this safety action '
+          '(${error.runtimeType}). Please try again.';
+    }
+    return message;
   }
 }

@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../domain/entities/post.dart';
 import 'media_carousel.dart';
 
 /// Editorial Taste Stage plate — media hero + score badge + action tray.
-class PostCard extends StatelessWidget {
+class PostCard extends ConsumerWidget {
   const PostCard({
     super.key,
     required this.post,
@@ -33,9 +36,13 @@ class PostCard extends StatelessWidget {
   final VoidCallback? onOpenActions;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final surface = theme.colorScheme.surface;
+    final me = ref.watch(currentUserProvider);
+    final authorPhotoUrl = me?.uid == post.authorId && !post.postedAsRestaurant
+        ? me?.photoUrl
+        : post.authorPhotoUrl;
 
     return Container(
       margin: const EdgeInsets.fromLTRB(
@@ -73,10 +80,10 @@ class PostCard extends StatelessWidget {
                   child: CircleAvatar(
                     radius: 18,
                     backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                    backgroundImage: post.authorPhotoUrl != null
-                        ? NetworkImage(post.authorPhotoUrl!)
+                    backgroundImage: authorPhotoUrl != null
+                        ? NetworkImage(authorPhotoUrl)
                         : null,
-                    child: post.authorPhotoUrl == null
+                    child: authorPhotoUrl == null
                         ? Text(
                             post.publicAuthorName.isNotEmpty
                                 ? post.publicAuthorName[0].toUpperCase()
@@ -107,7 +114,7 @@ class PostCard extends StatelessWidget {
                           ),
                         ),
                       ),
-          if (post.hasRestaurant && !post.postedAsRestaurant)
+                      if (post.hasRestaurant && !post.postedAsRestaurant)
                         GestureDetector(
                           onTap: onRestaurantTap,
                           child: Text(
@@ -159,6 +166,7 @@ class PostCard extends StatelessWidget {
                   ),
                 IconButton(
                   onPressed: onOpenActions,
+                  tooltip: 'Post options',
                   icon: Icon(
                     Icons.more_horiz_rounded,
                     color: theme.colorScheme.onSurfaceVariant,
@@ -185,29 +193,32 @@ class PostCard extends StatelessWidget {
                     child: InkWell(
                       onTap: onRestaurantTap,
                       borderRadius: BorderRadius.circular(AppRadius.pill),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.link_rounded,
-                              color: AppColors.cream,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Get yours here',
-                              style: GoogleFonts.sourceSans3(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.link_rounded,
                                 color: AppColors.cream,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
+                                size: 16,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Text(
+                                'Get yours here',
+                                style: GoogleFonts.sourceSans3(
+                                  color: AppColors.cream,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -254,18 +265,23 @@ class PostCard extends StatelessWidget {
             child: Row(
               children: [
                 _TrayAction(
+                  semanticLabel: post.isLikedByMe ? 'Unlike post' : 'Like post',
                   icon: post.isLikedByMe
                       ? Icons.favorite_rounded
                       : Icons.favorite_border_rounded,
                   color: post.isLikedByMe
-                      ? AppColors.primary
+                      ? theme.colorScheme.primary
                       : theme.colorScheme.onSurface,
                   label: post.likeCount > 0
                       ? Formatters.compactCount(post.likeCount)
                       : null,
-                  onTap: onLike,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    onLike();
+                  },
                 ),
                 _TrayAction(
+                  semanticLabel: 'Comments',
                   icon: Icons.mode_comment_outlined,
                   color: theme.colorScheme.onSurface,
                   label: post.commentCount > 0
@@ -274,6 +290,7 @@ class PostCard extends StatelessWidget {
                   onTap: onComment,
                 ),
                 _TrayAction(
+                  semanticLabel: 'Share post',
                   icon: Icons.ios_share_rounded,
                   color: theme.colorScheme.onSurface,
                   label: post.shareCount > 0
@@ -282,6 +299,7 @@ class PostCard extends StatelessWidget {
                   onTap: onShare,
                 ),
                 _TrayAction(
+                  semanticLabel: post.isRepostedByMe ? 'Undo repost' : 'Repost',
                   icon: post.isRepostedByMe
                       ? Icons.repeat_on_rounded
                       : Icons.repeat_rounded,
@@ -292,13 +310,18 @@ class PostCard extends StatelessWidget {
                 ),
                 const Spacer(),
                 _TrayAction(
+                  semanticLabel:
+                      post.isBookmarkedByMe ? 'Remove saved post' : 'Save post',
                   icon: post.isBookmarkedByMe
                       ? Icons.bookmark_rounded
                       : Icons.bookmark_border_rounded,
                   color: post.isBookmarkedByMe
-                      ? AppColors.accentDark
+                      ? theme.colorScheme.primary
                       : theme.colorScheme.onSurface,
-                  onTap: onBookmark,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    onBookmark();
+                  },
                 ),
               ],
             ),
@@ -374,7 +397,8 @@ class PostCard extends StatelessWidget {
                         TextSpan(
                           children: [
                             TextSpan(
-                              text: '${post.previewCommentAuthor ?? 'Comment'} ',
+                              text:
+                                  '${post.previewCommentAuthor ?? 'Comment'} ',
                               style: GoogleFonts.sourceSans3(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 13,
@@ -476,6 +500,7 @@ class _TagPill extends StatelessWidget {
 
 class _TrayAction extends StatelessWidget {
   const _TrayAction({
+    required this.semanticLabel,
     required this.icon,
     required this.color,
     this.label,
@@ -483,32 +508,40 @@ class _TrayAction extends StatelessWidget {
   });
 
   final IconData icon;
+  final String semanticLabel;
   final Color color;
   final String? label;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.pill),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        child: Row(
-          children: [
-            Icon(icon, size: 24, color: color),
-            if (label != null) ...[
-              const SizedBox(width: 4),
-              Text(
-                label!,
-                style: GoogleFonts.sourceSans3(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ],
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Row(
+              children: [
+                Icon(icon, size: 24, color: color),
+                if (label != null) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    label!,
+                    style: GoogleFonts.sourceSans3(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );

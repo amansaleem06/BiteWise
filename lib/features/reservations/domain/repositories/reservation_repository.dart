@@ -14,6 +14,13 @@ abstract interface class ReservationRepository {
   /// The viewer's reservations, most recent booking time first (live).
   Stream<List<Reservation>> watchMine({int limit});
 
+  /// Today's and future bookings for a restaurant, soonest first (live).
+  /// Only the restaurant's verified owner may read these.
+  Stream<List<Reservation>> watchForRestaurant(String restaurantId);
+
+  /// The owner's answer to a pending request.
+  Future<void> respond(String reservationId, {required bool accept});
+
   /// User-initiated cancellation (pending/confirmed only).
   Future<void> cancel(String reservationId);
 }

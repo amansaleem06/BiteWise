@@ -8,30 +8,43 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../app/router/routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/layout/app_breakpoints.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/errors/error_text.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/services/media_upload_service.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
-import '../../../feed/presentation/widgets/feed_shimmer.dart';
+import '../../../feed/domain/entities/post.dart';
+import '../../../messages/domain/entities/chat.dart';
+import '../../../messages/presentation/providers/chat_providers.dart';
 import '../../../reservations/presentation/widgets/booking_sheet.dart';
 import '../../../stories/presentation/screens/story_edit_screen.dart';
 import '../../domain/entities/restaurant.dart';
-import '../providers/page_identity_provider.dart';
 import '../providers/restaurant_providers.dart';
 import '../widgets/claim_pending_card.dart';
 import '../widgets/claim_status_badge.dart';
-import '../widgets/page_identity_bar.dart';
 import '../widgets/restaurant_mentions_tab.dart';
 import '../widgets/restaurant_posts_grid.dart';
 import '../widgets/restaurant_ratings_tab.dart';
 
-/// Restaurant profile: cover header, identity, follow, Posts/About tabs.
+/// Restaurant profile: cover header, identity, follow and content tabs.
+///
+/// Tab order is Posts, Menu, Offers, Tagged, Reviews, About. [initialTab] uses it.
 class RestaurantScreen extends ConsumerWidget {
-  const RestaurantScreen({super.key, required this.restaurantId});
+  const RestaurantScreen({
+    super.key,
+    required this.restaurantId,
+    this.initialTab = 0,
+  });
+
+  static const menuTab = 1;
+  static const offersTab = 2;
+  static const taggedTab = 3;
+  static const reviewsTab = 4;
 
   final String restaurantId;
+  final int initialTab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,13 +53,14 @@ class RestaurantScreen extends ConsumerWidget {
 
     return Scaffold(
       body: restaurantAsync.when(
-        loading: () => const FeedShimmer(itemCount: 2),
+        loading: () => const _RestaurantSkeleton(),
         error: (_, __) => _ErrorView(
           onRetry: () =>
               ref.invalidate(restaurantControllerProvider(restaurantId)),
         ),
         data: (restaurant) => _RestaurantBody(
           restaurant: restaurant,
+          initialTab: initialTab,
           onToggleFollow: () => ref
               .read(restaurantControllerProvider(restaurantId).notifier)
               .toggleFollow(),
@@ -56,26 +70,111 @@ class RestaurantScreen extends ConsumerWidget {
   }
 }
 
+class _RestaurantSkeleton extends StatelessWidget {
+  const _RestaurantSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fill = scheme.surfaceContainerHighest;
+    Widget bar(double width, double height) => Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+          ),
+        );
+    return SafeArea(
+      child: ListView(
+        children: [
+          const SizedBox(
+            height: 120,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration:
+                        BoxDecoration(gradient: AppColors.brandGradient),
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: BackButton(color: AppColors.cream),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
+              children: [
+                CircleAvatar(radius: 32, backgroundColor: fill),
+                const SizedBox(width: AppSpacing.md),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    bar(160, 20),
+                    const SizedBox(height: AppSpacing.xs),
+                    bar(110, 13),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: bar(double.infinity, 44),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: bar(double.infinity, 3),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AspectRatio(
+            aspectRatio: 3,
+            child: Row(
+              children: [
+                for (var i = 0; i < 3; i++) ...[
+                  Expanded(child: ColoredBox(color: fill)),
+                  if (i < 2) const SizedBox(width: 2),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _RestaurantBody extends StatelessWidget {
   const _RestaurantBody({
     required this.restaurant,
+    required this.initialTab,
     required this.onToggleFollow,
   });
 
   final Restaurant restaurant;
+  final int initialTab;
   final VoidCallback onToggleFollow;
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 6,
+      initialIndex: initialTab.clamp(0, 5),
       child: NestedScrollView(
         headerSliverBuilder: (context, _) => [
           _CoverAppBar(restaurant: restaurant),
           SliverToBoxAdapter(
-            child: _IdentitySection(
-              restaurant: restaurant,
-              onToggleFollow: onToggleFollow,
+            child: AppContent(
+              child: _IdentitySection(
+                restaurant: restaurant,
+                onToggleFollow: onToggleFollow,
+              ),
             ),
           ),
           SliverPersistentHeader(
@@ -83,13 +182,15 @@ class _RestaurantBody extends StatelessWidget {
             delegate: _TabBarDelegate(
               TabBar(
                 labelStyle: Theme.of(context).textTheme.titleSmall,
-                indicatorSize: TabBarIndicatorSize.label,
+                indicatorSize: TabBarIndicatorSize.tab,
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
                 tabs: const [
                   Tab(text: 'Posts'),
-                  Tab(text: 'Mentions'),
-                  Tab(text: 'Ratings'),
+                  Tab(text: 'Menu'),
+                  Tab(text: 'Offers'),
+                  Tab(text: 'Tagged'),
+                  Tab(text: 'Reviews'),
                   Tab(text: 'About'),
                 ],
               ),
@@ -100,6 +201,8 @@ class _RestaurantBody extends StatelessWidget {
         body: TabBarView(
           children: [
             RestaurantPostsGrid(restaurantId: restaurant.id),
+            _RestaurantMenuTab(restaurant: restaurant),
+            _RestaurantOffersTab(restaurant: restaurant),
             RestaurantMentionsTab(restaurant: restaurant),
             RestaurantRatingsTab(restaurantId: restaurant.id),
             _AboutTab(restaurant: restaurant),
@@ -117,15 +220,49 @@ class _CoverAppBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasCover =
+        restaurant.coverUrl != null && restaurant.coverUrl!.isNotEmpty;
     return SliverAppBar(
-      expandedHeight: 180,
+      expandedHeight: hasCover ? 220 : 120,
       pinned: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: AppColors.primaryDark,
+      foregroundColor: AppColors.cream,
       flexibleSpace: FlexibleSpaceBar(
-        background: restaurant.coverUrl != null
-            ? CachedNetworkImage(
-                imageUrl: restaurant.coverUrl!,
-                fit: BoxFit.cover,
+        background: hasCover
+            ? Stack(
+                fit: StackFit.expand,
+                children: [
+                  CachedNetworkImage(
+                    imageUrl: restaurant.coverUrl!,
+                    fit: BoxFit.cover,
+                    fadeInDuration: AppDurations.normal,
+                    placeholder: (_, __) => const DecoratedBox(
+                      decoration:
+                          BoxDecoration(gradient: AppColors.brandGradient),
+                    ),
+                    errorWidget: (_, __, ___) => const DecoratedBox(
+                      decoration:
+                          BoxDecoration(gradient: AppColors.brandGradient),
+                      child: Center(
+                        child: Icon(
+                          Icons.restaurant_rounded,
+                          size: 40,
+                          color: AppColors.accentLight,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x99000000), Colors.transparent],
+                        stops: [0, 0.55],
+                      ),
+                    ),
+                  ),
+                ],
               )
             : Container(
                 decoration: const BoxDecoration(
@@ -134,8 +271,8 @@ class _CoverAppBar extends StatelessWidget {
                 child: const Center(
                   child: Icon(
                     Icons.restaurant_rounded,
-                    size: 56,
-                    color: Colors.white54,
+                    size: 40,
+                    color: AppColors.accentLight,
                   ),
                 ),
               ),
@@ -153,13 +290,42 @@ class _IdentitySection extends ConsumerWidget {
   final Restaurant restaurant;
   final VoidCallback onToggleFollow;
 
+  Future<void> _openMessage(BuildContext context, WidgetRef ref) async {
+    final ownerId = restaurant.ownerId!;
+    try {
+      final chatId =
+          await ref.read(chatRepositoryProvider).openChatWith(ownerId);
+      if (!context.mounted) return;
+      await context.push(
+        Routes.chatPath(chatId),
+        extra: ChatPeer(
+          uid: ownerId,
+          name: restaurant.name,
+          photoUrl: restaurant.logoUrl,
+        ),
+      );
+    } catch (e) {
+      if (context.mounted) AppSnackbar.error(context, userMessageFrom(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final rating = restaurant.averageRating;
+    final todayKey = const [
+      'mon',
+      'tue',
+      'wed',
+      'thu',
+      'fri',
+      'sat',
+      'sun',
+    ][DateTime.now().weekday - 1];
+    final todayHours = restaurant.openingHours[todayKey];
     final me = ref.watch(currentUserProvider);
-    final pendingHere = me != null &&
-        me.pendingClaimRestaurantId == restaurant.id;
+    final pendingHere =
+        me != null && me.pendingClaimRestaurantId == restaurant.id;
     final canClaim = me != null &&
         me.isBusiness &&
         restaurant.isUnclaimed &&
@@ -169,7 +335,12 @@ class _IdentitySection extends ConsumerWidget {
         me != null && restaurant.ownerId == me.uid && restaurant.isClaimed;
 
     return Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.md,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -195,13 +366,29 @@ class _IdentitySection extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(restaurant.name,
-                        style: theme.textTheme.headlineMedium,),
+                    Text(
+                      restaurant.name,
+                      style: theme.textTheme.headlineMedium,
+                    ),
                     const SizedBox(height: AppSpacing.xxs),
                     ClaimStatusBadge(restaurant: restaurant),
                     if (restaurant.city != null) ...[
                       const SizedBox(height: AppSpacing.xxs),
-                      Text(restaurant.city!, style: theme.textTheme.bodySmall),
+                      Text(
+                        restaurant.city!,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (restaurant.address?.isNotEmpty ?? false) ...[
+                      const SizedBox(height: AppSpacing.xxs),
+                      Text(
+                        restaurant.address!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
                     const SizedBox(height: AppSpacing.xxs),
                     Wrap(
@@ -225,12 +412,14 @@ class _IdentitySection extends ConsumerWidget {
                           Text(
                             restaurant.priceLevelDisplay!,
                             style: theme.textTheme.titleSmall?.copyWith(
-                              color: AppColors.accent,
+                              color: theme.colorScheme.primary,
                             ),
                           ),
                         Text(
                           '${Formatters.compactCount(restaurant.followerCount)} followers',
-                          style: theme.textTheme.bodySmall,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -247,28 +436,82 @@ class _IdentitySection extends ConsumerWidget {
                 for (final cuisine in restaurant.cuisines.take(4))
                   Chip(
                     label: Text(cuisine),
-                    labelStyle: theme.textTheme.labelMedium,
                     backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                    side: BorderSide.none,
+                    side: BorderSide(color: theme.colorScheme.outline),
                     visualDensity: VisualDensity.compact,
                   ),
               ],
             ),
           ],
+          if (todayHours?.isNotEmpty ?? false) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              children: [
+                const Icon(Icons.schedule_outlined, size: 18),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    'Today · $todayHours',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: AppSpacing.md),
+          if (!isVerifiedOwner)
+            Row(
+              children: [
+                Expanded(
+                  child: restaurant.isFollowedByMe
+                      ? OutlinedButton(
+                          onPressed: onToggleFollow,
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(44),
+                          ),
+                          child: const Text('Following'),
+                        )
+                      : FilledButton(
+                          onPressed: onToggleFollow,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(44),
+                          ),
+                          child: const Text('Follow'),
+                        ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                OutlinedButton(
+                  onPressed: () => BookingSheet.show(context, restaurant),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  ),
+                  child: const Text('Reserve'),
+                ),
+                if (restaurant.isClaimed && restaurant.ownerId != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  OutlinedButton(
+                    onPressed: () => _openMessage(context, ref),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                    ),
+                    child: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      semanticLabel: 'Message restaurant',
+                    ),
+                  ),
+                ],
+              ],
+            ),
           if (isVerifiedOwner) ...[
-            const PageIdentityBar(),
-            const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
                 Expanded(
                   child: FilledButton.icon(
-                    onPressed: () {
-                      ref
-                          .read(pageIdentityProvider.notifier)
-                          .setPreferPersonal(false);
-                      context.go(Routes.create);
-                    },
+                    onPressed: () => context.push(Routes.create),
                     icon: const Icon(Icons.campaign_outlined, size: 18),
                     label: const Text('Post'),
                   ),
@@ -286,14 +529,20 @@ class _IdentitySection extends ConsumerWidget {
                       extra: StoryEditArgs(image),
                     );
                   },
-                  child: const Icon(Icons.auto_awesome_outlined),
+                  child: const Icon(
+                    Icons.auto_awesome_outlined,
+                    semanticLabel: 'Add story',
+                  ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 OutlinedButton(
                   onPressed: () => context.push(
                     Routes.restaurantEditPath(restaurant.id),
                   ),
-                  child: const Icon(Icons.edit_outlined),
+                  child: const Icon(
+                    Icons.edit_outlined,
+                    semanticLabel: 'Edit restaurant',
+                  ),
                 ),
               ],
             ),
@@ -321,8 +570,8 @@ class _IdentitySection extends ConsumerWidget {
                       imageQuality: 85,
                     );
                     if (image == null || !context.mounted) return;
-                    final proofUrl = await MediaUploadService()
-                        .uploadRestaurantImage(
+                    final proofUrl =
+                        await MediaUploadService().uploadRestaurantImage(
                       uid: me.uid,
                       file: image,
                       kind: 'claim-proof',
@@ -337,7 +586,7 @@ class _IdentitySection extends ConsumerWidget {
                     if (!context.mounted) return;
                     AppSnackbar.success(
                       context,
-                      'Claim submitted. Email your code to TasteWise support '
+                      'Claim submitted. Email your code to TasteBump support '
                       'to finish verification.',
                     );
                   } catch (e) {
@@ -351,37 +600,6 @@ class _IdentitySection extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
           ],
-          Row(
-            children: [
-              Expanded(
-                child: restaurant.isFollowedByMe
-                    ? OutlinedButton(
-                        onPressed: onToggleFollow,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(44),
-                        ),
-                        child: const Text('Following'),
-                      )
-                    : FilledButton(
-                        onPressed: onToggleFollow,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(44),
-                        ),
-                        child: const Text('Follow'),
-                      ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              OutlinedButton(
-                onPressed: () => BookingSheet.show(context, restaurant),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                ),
-                child: const Text('Reserve'),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -433,7 +651,7 @@ class _AboutTab extends StatelessWidget {
                     ? 'This restaurant hasn\'t added details yet.'
                     : restaurant.isPendingClaim
                         ? 'A claim is under review. This page is not Verified Owner yet.'
-                        : 'Unclaimed Maps listing — ratings here are from TasteWise diners, with no verified owner. Are you the owner? Claim it from your business profile.',
+                        : 'Unclaimed Maps listing — ratings here are from TasteBump diners, with no verified owner. Are you the owner? Claim it from your business profile.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -495,6 +713,116 @@ class _AboutTab extends StatelessWidget {
   }
 }
 
+class _RestaurantMenuTab extends StatelessWidget {
+  const _RestaurantMenuTab({required this.restaurant});
+
+  final Restaurant restaurant;
+
+  @override
+  Widget build(BuildContext context) {
+    final notes = restaurant.menuNotes?.trim() ?? '';
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        if (notes.isNotEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Text(notes),
+            ),
+          ),
+        _PagePosts(
+          restaurantId: restaurant.id,
+          kind: PagePostKind.menu,
+          emptyText:
+              notes.isEmpty ? 'Menu details have not been added yet.' : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _RestaurantOffersTab extends StatelessWidget {
+  const _RestaurantOffersTab({required this.restaurant});
+
+  final Restaurant restaurant;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          _PagePosts(
+            restaurantId: restaurant.id,
+            kind: PagePostKind.promo,
+            emptyText: 'No active offers have been published.',
+          ),
+        ],
+      );
+}
+
+/// Menu updates or live offers the restaurant published as its page.
+class _PagePosts extends ConsumerWidget {
+  const _PagePosts({
+    required this.restaurantId,
+    required this.kind,
+    this.emptyText,
+  });
+
+  final String restaurantId;
+  final PagePostKind kind;
+  final String? emptyText;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider =
+        restaurantPageKindPostsProvider((id: restaurantId, kind: kind));
+    return ref.watch(provider).when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(AppSpacing.lg),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
+          error: (_, __) => Center(
+            child: TextButton(
+              onPressed: () => ref.invalidate(provider),
+              child: const Text(AppStrings.retry),
+            ),
+          ),
+          data: (posts) {
+            if (posts.isEmpty) {
+              return emptyText == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding:
+                          const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+                      child: Center(child: Text(emptyText!)),
+                    );
+            }
+            return Column(
+              children: [
+                for (final post in posts)
+                  Card(
+                    child: ListTile(
+                      title: Text(
+                        (post.dishName?.trim().isNotEmpty ?? false)
+                            ? post.dishName!
+                            : post.caption.isNotEmpty
+                                ? post.caption
+                                : 'Restaurant update',
+                      ),
+                      subtitle: (post.dishName?.trim().isNotEmpty ?? false) &&
+                              post.caption.isNotEmpty
+                          ? Text(post.caption)
+                          : null,
+                      onTap: () => context.push(Routes.postPath(post.id)),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+  }
+}
+
 class _InfoRow extends StatelessWidget {
   const _InfoRow({required this.icon, required this.text});
 
@@ -507,7 +835,7 @@ class _InfoRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: AppColors.primaryDark),
+          Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
@@ -555,7 +883,9 @@ class _ErrorView extends StatelessWidget {
         children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: BackButton(onPressed: () => Navigator.of(context).pop()),
+            child: Navigator.of(context).canPop()
+                ? const BackButton()
+                : const SizedBox(height: 48),
           ),
           Expanded(
             child: Center(

@@ -11,7 +11,7 @@ import '../../domain/repositories/chat_repository.dart';
 
 /// Firestore layout:
 ///   chats/{chatId}                       — participants, peer info, receipts
-///   chats/{chatId}/messages/{messageId}  — immutable messages
+///   chats/{chatId}/messages/{messageId}  — messages and deletion placeholders
 class FirestoreChatRepository implements ChatRepository {
   FirestoreChatRepository({
     FirebaseFirestore? firestore,
@@ -42,10 +42,17 @@ class FirestoreChatRepository implements ChatRepository {
         .orderBy('updatedAt', descending: true)
         .limit(30)
         .snapshots()
-        .map((snap) => snap.docs
-            .map((d) => _chatFromDoc(d, me))
-            .whereType<Chat>()
-            .toList(),);
+        .map(
+          (snap) => snap.docs
+              .map((d) => _chatFromDoc(d, me))
+              .whereType<Chat>()
+              .where(
+                (chat) =>
+                    chat.lastMessageSenderId != null ||
+                    chat.lastMessageText?.isNotEmpty == true,
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -69,13 +76,8 @@ class FirestoreChatRepository implements ChatRepository {
   }
 
   @override
-  Future<String> openChatWith({
-    required String peerUid,
-    required String peerName,
-    String? peerPhotoUrl,
-  }) async {
-    final user = _user;
-    final chatId = Chat.idFor(user.uid, peerUid);
+  Future<String> openChatWith(String peerUid) async {
+    final chatId = Chat.idFor(_user.uid, peerUid);
     DocumentSnapshot<Map<String, dynamic>>? existing;
     try {
       existing = await _chats.doc(chatId).get();
@@ -83,38 +85,50 @@ class FirestoreChatRepository implements ChatRepository {
       // Older rules deny get() on a chat that does not exist yet.
       if (e.code != 'permission-denied') rethrow;
     }
-    if (existing != null && existing.exists) {
-      await _chats.doc(chatId).set({
-        'participantInfo': {
-          user.uid: {
-            'name': user.displayName ?? '',
-            'photoUrl': user.photoURL,
-          },
-          peerUid: {'name': peerName, 'photoUrl': peerPhotoUrl},
-        },
-      }, SetOptions(merge: true),);
-      return chatId;
-    }
-
-    await _assertCanMessage(peerUid);
-
-    await _chats.doc(chatId).set({
-      'participants': [user.uid, peerUid]..sort(),
-      'participantInfo': {
-        user.uid: {
-          'name': user.displayName ?? '',
-          'photoUrl': user.photoURL,
-        },
-        peerUid: {'name': peerName, 'photoUrl': peerPhotoUrl},
-      },
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-
+    await _assertCanMessage(
+      peerUid,
+      existingConversation: existing?.exists == true,
+    );
     return chatId;
   }
 
-  Future<void> _assertCanMessage(String peerUid) async {
-    final peerDoc = await _firestore.collection('users').doc(peerUid).get();
+  Future<void> _assertCanMessage(
+    String peerUid, {
+    bool existingConversation = false,
+  }) async {
+    final peerDoc =
+        await _firestore.collection('publicProfiles').doc(peerUid).get();
+    if (!peerDoc.exists) {
+      throw const AppException(
+        'This account is temporarily unavailable for messaging. Please try again later.',
+        code: 'missing-public-profile',
+      );
+    }
+    final me = await _firestore.collection('users').doc(_user.uid).get();
+    final business = me.data()?['role'] == 'restaurantOwner' ||
+        peerDoc.data()?['role'] == 'restaurantOwner';
+    if (!business) {
+      final follows = await Future.wait([
+        _firestore
+            .collection('users')
+            .doc(_user.uid)
+            .collection('following')
+            .doc(peerUid)
+            .get(),
+        _firestore
+            .collection('users')
+            .doc(peerUid)
+            .collection('following')
+            .doc(_user.uid)
+            .get(),
+      ]);
+      if (follows.any((follow) => !follow.exists)) {
+        throw const AppException(
+          'You can message each other once you follow each other.',
+        );
+      }
+    }
+    if (existingConversation) return;
     final privacy = MessagePrivacy.fromKey(
       peerDoc.data()?['messagePrivacy'] as String?,
     );
@@ -138,20 +152,20 @@ class FirestoreChatRepository implements ChatRepository {
   }
 
   @override
-  Future<void> sendText(String chatId, String text) async {
+  Future<void> sendText(String chatId, String text, {ChatPeer? peer}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
-    await _send(chatId, type: MessageType.text, text: trimmed);
+    await _send(chatId, type: MessageType.text, text: trimmed, peer: peer);
   }
 
   @override
-  Future<void> sendImage(String chatId, XFile image) async {
+  Future<void> sendImage(String chatId, XFile image, {ChatPeer? peer}) async {
     final url = await _uploads.uploadChatImage(
       chatId: chatId,
       uid: _user.uid,
       file: image,
     );
-    await _send(chatId, type: MessageType.image, imageUrl: url);
+    await _send(chatId, type: MessageType.image, imageUrl: url, peer: peer);
   }
 
   @override
@@ -159,6 +173,7 @@ class FirestoreChatRepository implements ChatRepository {
     String chatId, {
     required String filePath,
     required int durationMs,
+    ChatPeer? peer,
   }) async {
     final url = await _uploads.uploadChatAudio(
       chatId: chatId,
@@ -170,6 +185,7 @@ class FirestoreChatRepository implements ChatRepository {
       type: MessageType.audio,
       audioUrl: url,
       durationMs: durationMs,
+      peer: peer,
     );
   }
 
@@ -180,15 +196,34 @@ class FirestoreChatRepository implements ChatRepository {
     String? imageUrl,
     String? audioUrl,
     int? durationMs,
+    ChatPeer? peer,
   }) async {
-    final me = _user.uid;
+    final user = _user;
+    final me = user.uid;
+    if (peer != null && chatId != Chat.idFor(me, peer.uid)) {
+      throw const AppException('Could not identify this conversation.');
+    }
+    final chat = _chats.doc(chatId);
+    final existing = await chat.get();
+    final participants =
+        (existing.data()?['participants'] as List?)?.whereType<String>();
+    final peerUid = peer?.uid ??
+        participants?.firstWhere((uid) => uid != me, orElse: () => '');
+    if (peerUid == null || peerUid.isEmpty) {
+      throw const AppException('Could not identify this conversation.');
+    }
+    await _assertCanMessage(
+      peerUid,
+      existingConversation: existing.exists,
+    );
+    final message = chat.collection('messages').doc();
     final preview = switch (type) {
       MessageType.image => 'Photo',
       MessageType.audio => 'Voice note',
       MessageType.text => text,
     };
     final batch = _firestore.batch()
-      ..set(_chats.doc(chatId).collection('messages').doc(), {
+      ..set(message, {
         'senderId': me,
         'type': type.name,
         'text': text,
@@ -198,8 +233,15 @@ class FirestoreChatRepository implements ChatRepository {
         'createdAt': FieldValue.serverTimestamp(),
       })
       ..set(
-        _chats.doc(chatId),
+        chat,
         {
+          if (peer != null) ...{
+            'participants': [me, peer.uid]..sort(),
+            'participantInfo': {
+              me: {'name': user.displayName ?? '', 'photoUrl': user.photoURL},
+              peer.uid: {'name': peer.name, 'photoUrl': peer.photoUrl},
+            },
+          },
           'lastMessage': {
             'text': preview,
             'senderId': me,
@@ -211,6 +253,36 @@ class FirestoreChatRepository implements ChatRepository {
         SetOptions(merge: true),
       );
     await batch.commit();
+  }
+
+  @override
+  Future<void> deleteMessage(String chatId, String messageId) async {
+    final me = _user.uid;
+    final chat = _chats.doc(chatId);
+    final message = chat.collection('messages').doc(messageId);
+    await _firestore.runTransaction((transaction) async {
+      final data = (await transaction.get(message)).data();
+      if (data == null || data['deleted'] == true) return;
+      if (data['senderId'] != me) {
+        throw const AppException('You can only delete messages you sent.');
+      }
+      final chatData = (await transaction.get(chat)).data();
+      final preview = chatData?['lastMessage'];
+      transaction.update(message, {
+        'type': 'text',
+        'text': 'Message deleted',
+        'imageUrl': null,
+        'audioUrl': null,
+        'durationMs': null,
+        'deleted': true,
+      });
+      if (preview is Map &&
+          preview['senderId'] == me &&
+          data['createdAt'] != null &&
+          data['createdAt'] == chatData?['updatedAt']) {
+        transaction.update(chat, {'lastMessage.text': 'Message deleted'});
+      }
+    });
   }
 
   @override
@@ -275,6 +347,7 @@ class FirestoreChatRepository implements ChatRepository {
       audioUrl: data['audioUrl'] as String?,
       durationMs: (data['durationMs'] as num?)?.toInt(),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      isDeleted: data['deleted'] == true,
     );
   }
 }

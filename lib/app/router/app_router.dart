@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/providers/auth_providers.dart';
+import '../../features/auth/domain/entities/app_user.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/sign_in_screen.dart';
 import '../../features/auth/presentation/screens/sign_up_screen.dart';
@@ -15,6 +16,7 @@ import '../../features/explore/presentation/screens/search_screen.dart';
 import '../../features/feed/presentation/screens/saved_plates_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/messages/presentation/screens/chat_screen.dart';
+import '../../features/messages/domain/entities/chat.dart';
 import '../../features/messages/presentation/screens/messages_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
 import '../../features/profile/presentation/screens/edit_profile_screen.dart';
@@ -25,19 +27,25 @@ import '../../features/profile/presentation/screens/settings_screen.dart';
 import '../../features/profile/presentation/screens/support_screen.dart';
 import '../../features/profile/presentation/screens/user_profile_screen.dart';
 import '../../features/reservations/presentation/screens/my_reservations_screen.dart';
+import '../../features/reservations/presentation/screens/restaurant_reservations_screen.dart';
 import '../../features/restaurants/presentation/screens/business_setup_screen.dart';
 import '../../features/restaurants/presentation/screens/edit_restaurant_screen.dart';
 import '../../features/restaurants/presentation/screens/restaurant_screen.dart';
+import '../../features/restaurants/presentation/screens/restaurant_manage_screen.dart';
 import '../../features/shell/presentation/main_shell.dart';
 import '../../features/stories/presentation/screens/story_edit_screen.dart';
 import '../../features/stories/presentation/screens/story_viewer_screen.dart';
-import '../../features/taste/presentation/screens/diet_plan_screen.dart';
 import '../../features/taste/presentation/screens/taste_passport_screen.dart';
 import 'routes.dart';
+import '../../features/safety/presentation/screens/moderation_screen.dart';
+import '../../features/safety/presentation/screens/blocked_users_screen.dart';
+import '../../features/auth/presentation/providers/consent_providers.dart';
+import '../../features/auth/presentation/screens/terms_acceptance_screen.dart';
 
 /// Notifies [GoRouter] whenever [authStateProvider] changes.
 class _AuthRefresh extends ChangeNotifier {
   _AuthRefresh(Ref ref) {
+    ref.listen(termsAcceptedProvider, (_, __) => notifyListeners());
     ref.listen<AsyncValue<dynamic>>(authStateProvider, (_, __) {
       notifyListeners();
     });
@@ -58,8 +66,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           loc == Routes.signIn ||
           loc == Routes.signUp ||
           loc == Routes.forgotPassword;
-      final onLegalScreen =
-          loc == Routes.privacyPolicy ||
+      final onLegalScreen = loc == Routes.privacyPolicy ||
           loc == Routes.termsOfService ||
           loc == Routes.support;
 
@@ -80,8 +87,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         return Routes.welcome;
       }
 
+      if (onLegalScreen) return null;
+      if (ref.read(termsAcceptedProvider).valueOrNull != true) {
+        return loc == '/accept-terms' ? null : '/accept-terms';
+      }
+      if (user.needsEmailVerification) {
+        return loc == Routes.verifyEmail ? null : Routes.verifyEmail;
+      }
       // Signed in — leave the auth funnel.
-      if (onAuthScreen || loc == Routes.verifyEmail) {
+      if (onAuthScreen || loc == Routes.verifyEmail || loc == '/accept-terms') {
         if (user.needsBusinessDetails) return Routes.businessSetup;
         return Routes.home;
       }
@@ -91,6 +105,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
+      GoRoute(
+        path: '/moderation',
+        builder: (_, __) => const ModerationScreen(),
+      ),
+      GoRoute(
+        path: '/blocked-accounts',
+        builder: (_, __) => const BlockedUsersScreen(),
+      ),
+      GoRoute(
+        path: '/accept-terms',
+        builder: (_, __) => const TermsAcceptanceScreen(),
+      ),
       GoRoute(
         path: Routes.welcome,
         builder: (_, __) => const WelcomeScreen(),
@@ -113,8 +139,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: Routes.restaurant,
-        builder: (_, state) =>
-            RestaurantScreen(restaurantId: state.pathParameters['id']!),
+        builder: (_, state) => RestaurantScreen(
+          restaurantId: state.pathParameters['id']!,
+          initialTab: state.extra is int ? (state.extra! as int) : 0,
+        ),
       ),
       GoRoute(
         path: Routes.post,
@@ -170,8 +198,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: Routes.chat,
-        builder: (_, state) =>
-            ChatScreen(chatId: state.pathParameters['id']!),
+        builder: (_, state) => ChatScreen(
+          chatId: state.pathParameters['id']!,
+          draftPeer: state.extra is ChatPeer ? state.extra as ChatPeer : null,
+        ),
       ),
       GoRoute(
         path: Routes.reservations,
@@ -186,12 +216,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const BusinessSetupScreen(),
       ),
       GoRoute(
-        path: Routes.tastePassport,
-        builder: (_, __) => const TastePassportScreen(),
+        path: Routes.businessManage,
+        builder: (_, __) => const RestaurantManageScreen(),
       ),
       GoRoute(
-        path: Routes.dietPlan,
-        builder: (_, __) => const DietPlanScreen(),
+        path: Routes.businessReservations,
+        builder: (_, __) => const RestaurantReservationsScreen(),
+      ),
+      GoRoute(
+        path: Routes.businessMap,
+        builder: (_, __) => const ExploreScreen(),
+      ),
+      GoRoute(
+        path: Routes.tastePassport,
+        builder: (_, __) => const TastePassportScreen(),
       ),
       GoRoute(
         path: Routes.stories,
@@ -213,6 +251,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           return const SizedBox.shrink();
         },
       ),
+      GoRoute(
+        path: Routes.create,
+        builder: (_, __) => const CreateScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             MainShell(navigationShell: navigationShell),
@@ -229,15 +271,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: Routes.explore,
-                builder: (_, __) => const ExploreScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: Routes.create,
-                builder: (_, __) => const CreateScreen(),
+                builder: (_, __) => const _ManageOrExplore(),
               ),
             ],
           ),
@@ -253,7 +287,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: Routes.profile,
-                builder: (_, __) => const ProfileScreen(),
+                builder: (_, __) => const _AccountHome(),
               ),
             ],
           ),
@@ -262,3 +296,30 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+class _ManageOrExplore extends ConsumerWidget {
+  const _ManageOrExplore();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    return user?.role == UserRole.restaurantOwner
+        ? const RestaurantManageScreen()
+        : const ExploreScreen();
+  }
+}
+
+class _AccountHome extends ConsumerWidget {
+  const _AccountHome();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    final restaurantId = user?.ownedRestaurantId;
+    return user?.role == UserRole.restaurantOwner &&
+            restaurantId != null &&
+            restaurantId.isNotEmpty
+        ? RestaurantScreen(restaurantId: restaurantId)
+        : const ProfileScreen();
+  }
+}

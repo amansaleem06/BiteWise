@@ -8,9 +8,10 @@ enum MessagePrivacy {
   followers,
   none;
 
-  static MessagePrivacy fromKey(String? key) =>
-      MessagePrivacy.values.where((s) => s.name == key).firstOrNull ??
-      MessagePrivacy.everyone;
+  static MessagePrivacy fromKey(String? key) => key == 'nobody'
+      ? MessagePrivacy.none
+      : MessagePrivacy.values.where((s) => s.name == key).firstOrNull ??
+          MessagePrivacy.everyone;
 
   String get label => switch (this) {
         MessagePrivacy.everyone => 'Anyone',
@@ -19,8 +20,9 @@ enum MessagePrivacy {
       };
 
   String get subtitle => switch (this) {
-        MessagePrivacy.everyone => 'Anyone on TasteWise can send you a message',
-        MessagePrivacy.followers => 'Only people who follow you can start a chat',
+        MessagePrivacy.everyone => 'Anyone on TasteBump can send you a message',
+        MessagePrivacy.followers =>
+          'Only people who follow you can start a chat',
         MessagePrivacy.none =>
           'New chats are closed. Existing conversations stay open',
       };
@@ -75,7 +77,7 @@ enum UserRole {
       );
 }
 
-/// Core user entity — the domain representation of a TasteWise account.
+/// Core user entity — the domain representation of a TasteBump account.
 class AppUser extends Equatable {
   const AppUser({
     required this.uid,
@@ -97,6 +99,7 @@ class AppUser extends Equatable {
     this.messagePrivacy = MessagePrivacy.everyone,
     this.dietaryPreferences = const [],
     this.emailVerified = false,
+    this.needsEmailVerification = false,
     this.followerCount = 0,
     this.followingCount = 0,
     this.postCount = 0,
@@ -124,6 +127,7 @@ class AppUser extends Equatable {
   final MessagePrivacy messagePrivacy;
   final List<DietaryPreference> dietaryPreferences;
   final bool emailVerified;
+  final bool needsEmailVerification;
   final int followerCount;
   final int followingCount;
   final int postCount;
@@ -165,6 +169,7 @@ class AppUser extends Equatable {
     MessagePrivacy? messagePrivacy,
     List<DietaryPreference>? dietaryPreferences,
     bool? emailVerified,
+    bool? needsEmailVerification,
   }) =>
       AppUser(
         uid: uid,
@@ -191,6 +196,8 @@ class AppUser extends Equatable {
         messagePrivacy: messagePrivacy ?? this.messagePrivacy,
         dietaryPreferences: dietaryPreferences ?? this.dietaryPreferences,
         emailVerified: emailVerified ?? this.emailVerified,
+        needsEmailVerification:
+            needsEmailVerification ?? this.needsEmailVerification,
         followerCount: followerCount,
         followingCount: followingCount,
         postCount: postCount,
@@ -223,6 +230,7 @@ class AppUser extends Equatable {
         messagePrivacy: messagePrivacy,
         dietaryPreferences: dietaryPreferences,
         emailVerified: emailVerified,
+        needsEmailVerification: needsEmailVerification,
         followerCount: followerCount ?? this.followerCount,
         followingCount: followingCount ?? this.followingCount,
         postCount: postCount ?? this.postCount,
@@ -250,6 +258,7 @@ class AppUser extends Equatable {
         messagePrivacy,
         dietaryPreferences,
         emailVerified,
+        needsEmailVerification,
         followerCount,
         followingCount,
         postCount,

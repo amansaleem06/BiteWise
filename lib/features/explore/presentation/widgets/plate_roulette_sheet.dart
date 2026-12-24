@@ -14,7 +14,8 @@ import 'nearby_map_tab.dart';
 
 /// "Can't decide?" — spin a wheel of nearby (or top-rated) restaurants.
 class PlateRouletteSheet extends ConsumerStatefulWidget {
-  const PlateRouletteSheet({super.key});
+  const PlateRouletteSheet({super.key, this.embedded = false});
+  final bool embedded;
 
   static Future<void> show(BuildContext context) {
     return showModalBottomSheet<void>(
@@ -113,7 +114,7 @@ class _PlateRouletteSheetState extends ConsumerState<PlateRouletteSheet>
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Plate Roulette',
+            'Wagon Wheel',
             style: GoogleFonts.fraunces(
               fontSize: 26,
               fontWeight: FontWeight.w800,
@@ -146,10 +147,8 @@ class _PlateRouletteSheetState extends ConsumerState<PlateRouletteSheet>
                     child: AnimatedBuilder(
                       animation: _spin,
                       builder: (context, _) {
-                        final t =
-                            Curves.easeOutQuart.transform(_spin.value);
-                        final angle =
-                            _fromAngle + (_toAngle - _fromAngle) * t;
+                        final t = Curves.easeOutQuart.transform(_spin.value);
+                        final angle = _fromAngle + (_toAngle - _fromAngle) * t;
                         return Transform.rotate(
                           angle: angle,
                           child: CustomPaint(
@@ -199,6 +198,7 @@ class _PlateRouletteSheetState extends ConsumerState<PlateRouletteSheet>
                   ? _WinnerCard(
                       key: ValueKey(_winner!.id),
                       restaurant: _winner!,
+                      embedded: widget.embedded,
                     )
                   : const SizedBox(height: 8),
             ),
@@ -218,12 +218,12 @@ class _PlateRouletteSheetState extends ConsumerState<PlateRouletteSheet>
               ),
             ),
           ] else
-            const Padding(
-              padding: EdgeInsets.all(AppSpacing.xl),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.xl),
               child: Icon(
                 Icons.casino_outlined,
                 size: 56,
-                color: AppColors.accentDark,
+                color: Theme.of(context).colorScheme.primary,
               ),
             ),
         ],
@@ -233,9 +233,14 @@ class _PlateRouletteSheetState extends ConsumerState<PlateRouletteSheet>
 }
 
 class _WinnerCard extends StatelessWidget {
-  const _WinnerCard({super.key, required this.restaurant});
+  const _WinnerCard({
+    super.key,
+    required this.restaurant,
+    this.embedded = false,
+  });
 
   final Restaurant restaurant;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -264,20 +269,20 @@ class _WinnerCard extends StatelessWidget {
             style: GoogleFonts.fraunces(
               fontSize: 22,
               fontWeight: FontWeight.w800,
-              color: AppColors.primary,
+              color: theme.colorScheme.primary,
             ),
           ),
           if (rating != null) ...[
             const SizedBox(height: 2),
             Text(
-              '★ ${rating.toStringAsFixed(1)} on TasteWise',
+              '★ ${rating.toStringAsFixed(1)} on TasteBump',
               style: theme.textTheme.bodySmall,
             ),
           ],
           const SizedBox(height: AppSpacing.sm),
           OutlinedButton(
             onPressed: () {
-              Navigator.pop(context);
+              if (!embedded) Navigator.pop(context);
               context.push(Routes.restaurantPath(restaurant.id));
             },
             style: OutlinedButton.styleFrom(
@@ -311,8 +316,7 @@ class _WheelPainter extends CustomPainter {
     final wedge = 2 * math.pi / names.length;
 
     for (var i = 0; i < names.length; i++) {
-      final paint = Paint()
-        ..color = _wedgeColors[i % _wedgeColors.length];
+      final paint = Paint()..color = _wedgeColors[i % _wedgeColors.length];
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius),
         i * wedge,
@@ -338,12 +342,12 @@ class _WheelPainter extends CustomPainter {
       canvas.save();
       canvas.translate(center.dx, center.dy);
       canvas.rotate(angle);
-      final label = names[i].length > 14
-          ? '${names[i].substring(0, 13)}…'
-          : names[i];
+      final label =
+          names[i].length > 14 ? '${names[i].substring(0, 13)}…' : names[i];
       // The champagne wedge needs dark text for contrast.
-      final onWedge =
-          i % _wedgeColors.length == 1 ? AppColors.primaryDark : AppColors.cream;
+      final onWedge = i % _wedgeColors.length == 1
+          ? AppColors.primaryDark
+          : AppColors.cream;
       final painter = TextPainter(
         text: TextSpan(
           text: label,
@@ -361,6 +365,5 @@ class _WheelPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WheelPainter oldDelegate) =>
-      oldDelegate.names != names;
+  bool shouldRepaint(_WheelPainter oldDelegate) => oldDelegate.names != names;
 }

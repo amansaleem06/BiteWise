@@ -48,6 +48,8 @@ class FirestoreReservationRepository implements ReservationRepository {
       'userPhotoUrl': user.photoURL,
       'partySize': partySize,
       'dateTime': Timestamp.fromDate(dateTime),
+      // Lets notifications show the booked local time instead of UTC.
+      'utcOffsetMinutes': dateTime.timeZoneOffset.inMinutes,
       'note': (note?.trim().isEmpty ?? true) ? null : note!.trim(),
       'status': ReservationStatus.pending.name,
       'createdAt': FieldValue.serverTimestamp(),
@@ -63,6 +65,32 @@ class FirestoreReservationRepository implements ReservationRepository {
         .limit(limit)
         .snapshots()
         .map((snap) => snap.docs.map(_fromDoc).toList());
+  }
+
+  @override
+  Stream<List<Reservation>> watchForRestaurant(String restaurantId) {
+    final now = DateTime.now();
+    return _reservations
+        .where('restaurantId', isEqualTo: restaurantId)
+        .where(
+          'dateTime',
+          isGreaterThanOrEqualTo:
+              Timestamp.fromDate(DateTime(now.year, now.month, now.day)),
+        )
+        .orderBy('dateTime')
+        .limit(200)
+        .snapshots()
+        .map((snap) => snap.docs.map(_fromDoc).toList());
+  }
+
+  @override
+  Future<void> respond(String reservationId, {required bool accept}) async {
+    final status =
+        accept ? ReservationStatus.confirmed : ReservationStatus.rejected;
+    await _reservations.doc(reservationId).update({
+      'status': status.name,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   @override

@@ -10,6 +10,7 @@ import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/async_error_view.dart';
 import '../../../../core/widgets/list_shimmer.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../domain/entities/app_notification.dart';
 import '../providers/notification_providers.dart';
 
@@ -77,13 +78,13 @@ class NotificationsScreen extends ConsumerWidget {
   }
 }
 
-class _NotificationTile extends StatelessWidget {
+class _NotificationTile extends ConsumerWidget {
   const _NotificationTile({required this.notification});
 
   final AppNotification notification;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final n = notification;
 
@@ -134,7 +135,11 @@ class _NotificationTile extends StatelessWidget {
           : null,
       onTap: () {
         if (n.type == NotificationType.reservation) {
-          context.push(Routes.reservations);
+          final isRestaurant =
+              ref.read(currentUserProvider)?.hasVerifiedBusiness ?? false;
+          context.push(
+            isRestaurant ? Routes.businessReservations : Routes.reservations,
+          );
         } else if (n.postId != null) {
           context.push(Routes.postPath(n.postId!));
         } else {

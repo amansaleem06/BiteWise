@@ -9,7 +9,9 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/constants/cuisines.dart';
 import '../../../feed/presentation/providers/feed_providers.dart';
+import '../../../feed/presentation/providers/discovery_location_provider.dart';
 import '../../../feed/presentation/widgets/feed_list.dart';
+import '../../../feed/presentation/widgets/discovery_location_sheet.dart';
 import '../../../notifications/presentation/providers/notification_providers.dart';
 import '../../../stories/presentation/widgets/stories_tray.dart';
 import '../../../taste/domain/palette_copy.dart';
@@ -102,49 +104,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  void _openCuisinePicker() {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              children: [
-                ChoiceChip(
-                  label: const Text('All'),
-                  selected: _cuisineFilter == null,
-                  onSelected: (_) {
-                    setState(() => _cuisineFilter = null);
-                    Navigator.pop(context);
-                  },
-                ),
-                for (final cuisine in Cuisines.all)
-                  ChoiceChip(
-                    label: Text(cuisine),
-                    selected: _cuisineFilter == cuisine,
-                    onSelected: (_) {
-                      setState(() => _cuisineFilter = cuisine);
-                      Navigator.pop(context);
-                    },
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hasUnread =
         ref.watch(hasUnreadNotificationsProvider).valueOrNull ?? false;
-    final preview = Cuisines.all.take(3).toList();
+    final discoveryLocation = ref.watch(discoveryLocationProvider).valueOrNull;
+    const preview = Cuisines.all;
     final modeLabel = switch (_tab) {
       FeedTab.forYou => 'For You',
       FeedTab.following => 'Following',
@@ -168,7 +134,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 title: Row(
                   children: [
                     Text(
-                      'TasteWise',
+                      'TasteBump',
                       style: GoogleFonts.fraunces(
                         fontWeight: FontWeight.w800,
                         fontSize: 26,
@@ -254,6 +220,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
+                                if (_tab == FeedTab.forYou) ...[
+                                  _Chip(
+                                    label:
+                                        'Location · ${discoveryLocation?.label ?? 'Global'}',
+                                    selected: false,
+                                    emphasized: true,
+                                    onTap: () =>
+                                        DiscoveryLocationSheet.show(context),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
                                 _Chip(
                                   label: 'All',
                                   selected: _cuisineFilter == null,
@@ -271,13 +248,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(width: 8),
-                                _Chip(
-                                  label: 'See more',
-                                  selected: false,
-                                  emphasized: true,
-                                  onTap: _openCuisinePicker,
-                                ),
                               ],
                             ),
                           ),
@@ -291,13 +261,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   tab: FeedTab.forYou,
                   cuisineFilter: _cuisineFilter,
                 ),
-              FeedTab.following => (_followingVisited ||
-                      _tab == FeedTab.following)
-                  ? FeedList(
-                      tab: FeedTab.following,
-                      cuisineFilter: _cuisineFilter,
-                    )
-                  : const SizedBox.shrink(),
+              FeedTab.following =>
+                (_followingVisited || _tab == FeedTab.following)
+                    ? FeedList(
+                        tab: FeedTab.following,
+                        cuisineFilter: _cuisineFilter,
+                      )
+                    : const SizedBox.shrink(),
               FeedTab.palette => (_paletteVisited || _tab == FeedTab.palette)
                   ? FeedList(
                       tab: FeedTab.palette,
@@ -338,7 +308,7 @@ class _ModeTile extends StatelessWidget {
         title: Text(title, style: theme.textTheme.titleMedium),
         subtitle: Text(subtitle),
         trailing: selected
-            ? const Icon(Icons.check_circle, color: AppColors.primary)
+            ? Icon(Icons.check_circle, color: theme.colorScheme.primary)
             : null,
       ),
     );
@@ -369,18 +339,21 @@ class _Chip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.pill),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(
-            label,
-            style: GoogleFonts.sourceSans3(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: selected
-                  ? AppColors.cream
-                  : emphasized
-                      ? AppColors.primary
-                      : theme.colorScheme.onSurface,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Text(
+              label,
+              style: GoogleFonts.sourceSans3(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: selected
+                    ? AppColors.cream
+                    : emphasized
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurface,
+              ),
             ),
           ),
         ),

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/router/routes.dart';
-import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/theme_mode_provider.dart';
 import '../../../../core/constants/app_legal.dart';
@@ -35,6 +34,17 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         children: [
           const _SectionHeader(AppStrings.account),
+          if (ref.watch(currentUserProvider)?.role == UserRole.admin)
+            ListTile(
+              leading: const Icon(Icons.admin_panel_settings_outlined),
+              title: const Text('Moderation reports'),
+              onTap: () => context.push('/moderation'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.block),
+            title: const Text('Blocked accounts'),
+            onTap: () => context.push('/blocked-accounts'),
+          ),
           ListTile(
             leading: const Icon(Icons.person_outline_rounded),
             title: const Text('Edit profile'),
@@ -55,8 +65,10 @@ class SettingsScreen extends ConsumerWidget {
             leading: const Icon(Icons.forum_outlined),
             title: const Text('Who can message you'),
             subtitle: Text(
-              ref.watch(currentUserProvider)?.messagePrivacy.label ??
-                  MessagePrivacy.everyone.label,
+              ref.watch(currentUserProvider)?.isBusiness == true
+                  ? (ref.watch(currentUserProvider)?.messagePrivacy.label ??
+                      MessagePrivacy.everyone.label)
+                  : 'Personal messages require mutual follows',
             ),
             onTap: () => _pickMessagePrivacy(context, ref),
           ),
@@ -88,11 +100,14 @@ class SettingsScreen extends ConsumerWidget {
             },
           ),
           ListTile(
-            leading: const Icon(Icons.delete_forever_outlined, color: AppColors.error),
+            leading: Icon(
+              Icons.delete_forever_outlined,
+              color: theme.colorScheme.error,
+            ),
             title: Text(
               AppStrings.deleteAccount,
               style: theme.textTheme.titleMedium
-                  ?.copyWith(color: AppColors.error),
+                  ?.copyWith(color: theme.colorScheme.error),
             ),
             enabled: !authState.isLoading,
             onTap: () => _confirmDeleteAccount(context, ref),
@@ -164,9 +179,10 @@ class SettingsScreen extends ConsumerWidget {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text(
+            child: Text(
               AppStrings.deleteAccountConfirm,
-              style: TextStyle(color: AppColors.error),
+              style:
+                  TextStyle(color: Theme.of(dialogContext).colorScheme.error),
             ),
           ),
         ],
@@ -222,8 +238,9 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _pickMessagePrivacy(BuildContext context, WidgetRef ref) async {
-    final current =
-        ref.read(currentUserProvider)?.messagePrivacy ?? MessagePrivacy.everyone;
+    final personal = ref.read(currentUserProvider)?.isBusiness != true;
+    final current = ref.read(currentUserProvider)?.messagePrivacy ??
+        MessagePrivacy.everyone;
     final chosen = await showModalBottomSheet<MessagePrivacy>(
       context: context,
       showDragHandle: true,
@@ -231,10 +248,16 @@ class SettingsScreen extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final privacy in MessagePrivacy.values)
+            for (final privacy in MessagePrivacy.values.where(
+              (value) => !personal || value != MessagePrivacy.followers,
+            ))
               ListTile(
-                title: Text(privacy.label),
-                subtitle: Text(privacy.subtitle),
+                title: Text(personal && privacy == MessagePrivacy.everyone
+                    ? 'Mutual followers'
+                    : privacy.label,),
+                subtitle: Text(personal && privacy == MessagePrivacy.everyone
+                    ? 'You can message each other once you follow each other.'
+                    : privacy.subtitle,),
                 trailing: privacy == current
                     ? Icon(
                         Icons.check_rounded,

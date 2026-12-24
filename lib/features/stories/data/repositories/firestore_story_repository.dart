@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:image_picker/image_picker.dart';
@@ -39,22 +40,113 @@ class FirestoreStoryRepository implements StoryRepository {
 
   @override
   Stream<List<StoryRing>> watchRings() {
-    return _stories
-        .where('expiresAt', isGreaterThan: Timestamp.now())
-        .orderBy('expiresAt', descending: true)
-        .limit(80)
-        .snapshots()
-        .map(_ringsFrom);
+    final uid = _uid;
+    final users = _firestore.collection('users');
+    late StreamController<List<StoryRing>> controller;
+    Set<String>? following;
+    Set<String>? followers;
+    final queries =
+        <String, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>{};
+    final snapshots = <String, QuerySnapshot<Map<String, dynamic>>>{};
+    final relationships =
+        <StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>[];
+    var closed = false;
+
+    void emit() {
+      if (closed) return;
+      final docs = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+      for (final snapshot in snapshots.values) {
+        for (final doc in snapshot.docs) {
+          docs[doc.id] = doc;
+        }
+      }
+      controller.add(_ringsFrom(docs.values));
+    }
+
+    void subscribe(String key, Query<Map<String, dynamic>> query) {
+      late StreamSubscription<QuerySnapshot<Map<String, dynamic>>> subscription;
+      subscription = query.snapshots().listen((snapshot) {
+        if (closed || queries[key] != subscription) return;
+        snapshots[key] = snapshot;
+        emit();
+      }, onError: (Object error, StackTrace stack) {
+        if (closed || queries[key] != subscription) return;
+        snapshots.remove(key);
+        emit();
+        if (error is! FirebaseException || error.code != 'permission-denied') {
+          controller.addError(error, stack);
+        }
+      },);
+      queries[key] = subscription;
+    }
+
+    void syncFriends() {
+      if (closed || following == null || followers == null) return;
+      final allowed = {uid, ...following!.intersection(followers!)};
+      for (final key in queries.keys.toList()) {
+        if (key == 'business' || allowed.contains(key)) continue;
+        unawaited(queries.remove(key)!.cancel());
+        snapshots.remove(key);
+      }
+      emit();
+      for (final author in allowed) {
+        if (queries.containsKey(author)) continue;
+        subscribe(
+            author,
+            _stories
+                .where('authorId', isEqualTo: author)
+                .where('expiresAt', isGreaterThan: Timestamp.now())
+                .orderBy('expiresAt', descending: true)
+                .limit(80),);
+      }
+    }
+
+    controller = StreamController<List<StoryRing>>(onListen: () {
+      subscribe(
+          uid,
+          _stories
+              .where('authorId', isEqualTo: uid)
+              .where('expiresAt', isGreaterThan: Timestamp.now())
+              .orderBy('expiresAt', descending: true)
+              .limit(80),);
+      subscribe(
+          'business',
+          _stories
+              .where('asRestaurantId', isGreaterThan: '')
+              .where('expiresAt', isGreaterThan: Timestamp.now())
+              .orderBy('expiresAt', descending: true)
+              .orderBy('asRestaurantId')
+              .limit(80),);
+      relationships.add(
+          users.doc(uid).collection('following').snapshots().listen((snapshot) {
+        following = snapshot.docs.map((doc) => doc.id).toSet();
+        syncFriends();
+      }, onError: controller.addError,),);
+      relationships.add(
+          users.doc(uid).collection('followers').snapshots().listen((snapshot) {
+        followers = snapshot.docs.map((doc) => doc.id).toSet();
+        syncFriends();
+      }, onError: controller.addError,),);
+    }, onCancel: () async {
+      closed = true;
+      await Future.wait([
+        for (final subscription in queries.values) subscription.cancel(),
+        for (final subscription in relationships) subscription.cancel(),
+      ]);
+    },);
+    return controller.stream;
   }
 
   String _ringKey(Story story) => story.postedAsRestaurant
       ? 'r:${story.asRestaurantId}'
       : 'u:${story.authorId}';
 
-  List<StoryRing> _ringsFrom(QuerySnapshot<Map<String, dynamic>> snap) {
+  List<StoryRing> _ringsFrom(
+      Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs,) {
     final byRing = <String, List<Story>>{};
     final meta = <String, Story>{};
-    for (final doc in snap.docs) {
+    for (final doc in docs) {
+      if (doc.data()['moderationHidden'] == true) continue;
       final story = _fromDoc(doc);
       if (!story.isLive) continue;
       final key = _ringKey(story);
@@ -62,12 +154,11 @@ class FirestoreStoryRepository implements StoryRepository {
       meta.putIfAbsent(key, () => story);
     }
     final rings = byRing.entries.map((e) {
-      final stories = [...e.value]
-        ..sort(
-          (a, b) => (a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-              .compareTo(
-                b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0),
-              ),
+      final stories = [...e.value]..sort(
+          (a, b) =>
+              (a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)).compareTo(
+            b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+          ),
         );
       final head = meta[e.key]!;
       return StoryRing(
@@ -105,15 +196,14 @@ class FirestoreStoryRepository implements StoryRepository {
   @override
   Future<void> publish(XFile image, {bool asRestaurant = false}) async {
     final user = _user;
-    final url = await _uploads.uploadStoryImage(uid: user.uid, file: image);
+    final storyRef = _stories.doc();
     final now = DateTime.now();
 
     var authorName = user.displayName ?? '';
     String? authorPhotoUrl = user.photoURL;
     String? asRestaurantId;
     if (asRestaurant) {
-      final userSnap =
-          await _firestore.collection('users').doc(user.uid).get();
+      final userSnap = await _firestore.collection('users').doc(user.uid).get();
       final owned = userSnap.data()?['ownedRestaurantId'] as String?;
       if (owned != null && owned.isNotEmpty) {
         final rest =
@@ -128,7 +218,13 @@ class FirestoreStoryRepository implements StoryRepository {
       }
     }
 
-    await _stories.add({
+    final url = await _uploads.uploadStoryImage(
+      uid: user.uid,
+      file: image,
+      storyId: storyRef.id,
+      asRestaurantId: asRestaurantId,
+    );
+    await storyRef.set({
       'authorId': user.uid,
       'authorName': authorName,
       'authorPhotoUrl': authorPhotoUrl,
@@ -173,7 +269,12 @@ class FirestoreStoryRepository implements StoryRepository {
         .orderBy('createdAt', descending: false)
         .limit(80)
         .snapshots()
-        .map((snap) => snap.docs.map(_commentFromDoc).toList());
+        .map(
+          (snap) => snap.docs
+              .where((doc) => doc.data()['moderationHidden'] != true)
+              .map(_commentFromDoc)
+              .toList(),
+        );
   }
 
   @override

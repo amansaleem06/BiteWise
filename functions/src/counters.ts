@@ -1,7 +1,7 @@
 /**
- * Counter maintenance — the single source of truth for all denormalized
- * counts. Clients only write edge documents (likes, comments, follows);
- * these triggers keep the aggregates consistent.
+ * Counter maintenance for denormalized counts. The mobile client updates post
+ * like/comment counts with each edge write; these triggers reconcile the
+ * aggregate rather than incrementing it a second time.
  */
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import {
@@ -12,30 +12,32 @@ import {
 
 const db = () => getFirestore();
 
-/** posts/{postId}/likes/{uid} → posts.likeCount */
+/** Reconcile the count because the mobile client also updates it atomically. */
 export const onPostLikeWritten = onDocumentWritten(
   "posts/{postId}/likes/{uid}",
   async (event) => {
     const before = event.data?.before.exists ?? false;
     const after = event.data?.after.exists ?? false;
     if (before === after) return;
-    await db()
-      .doc(`posts/${event.params.postId}`)
-      .update({ likeCount: FieldValue.increment(after ? 1 : -1) })
+    const post = db().doc(`posts/${event.params.postId}`);
+    const aggregate = await post.collection("likes").count().get();
+    await post
+      .update({ likeCount: aggregate.data().count })
       .catch(() => undefined); // post may have been deleted
   },
 );
 
-/** posts/{postId}/comments/{commentId} → posts.commentCount */
+/** Reconcile the count because the mobile client also updates it atomically. */
 export const onPostCommentWritten = onDocumentWritten(
   "posts/{postId}/comments/{commentId}",
   async (event) => {
     const before = event.data?.before.exists ?? false;
     const after = event.data?.after.exists ?? false;
     if (before === after) return;
-    await db()
-      .doc(`posts/${event.params.postId}`)
-      .update({ commentCount: FieldValue.increment(after ? 1 : -1) })
+    const post = db().doc(`posts/${event.params.postId}`);
+    const aggregate = await post.collection("comments").count().get();
+    await post
+      .update({ commentCount: aggregate.data().count })
       .catch(() => undefined);
   },
 );
@@ -92,37 +94,17 @@ export const onUserFollowingWritten = onDocumentWritten(
 );
 
 /**
- * Post lifecycle: author postCount, restaurant postCount and rating
- * aggregates (ratingSum / ratingCount / ratingAvg).
+ * Post lifecycle: author postCount, plus restaurant postCount and ratings.
  */
 export const onPostCreatedFn = onDocumentCreated(
   "posts/{postId}",
   async (event) => {
     const data = event.data?.data();
     if (!data) return;
-
-    const batch = db().batch();
-    if (data.authorId) {
-      batch.update(db().doc(`users/${data.authorId}`), {
-        postCount: FieldValue.increment(1),
-      });
-    }
-    if (data.restaurantId) {
-      const updates: Record<string, unknown> = {
-        postCount: FieldValue.increment(1),
-      };
-      if (typeof data.rating === "number") {
-        updates.ratingSum = FieldValue.increment(data.rating);
-        updates.ratingCount = FieldValue.increment(1);
-      }
-      batch.update(db().doc(`restaurants/${data.restaurantId}`), updates);
-    }
-    await batch.commit().catch(() => undefined);
-
-    // Recompute ratingAvg after the increment lands.
-    if (data.restaurantId && typeof data.rating === "number") {
-      await recomputeRatingAvg(data.restaurantId);
-    }
+    await Promise.all([
+      changeAuthorPostCount(data.authorId, 1),
+      recomputeRestaurantStats(data.restaurantId),
+    ]);
   },
 );
 
@@ -131,28 +113,10 @@ export const onPostDeletedFn = onDocumentDeleted(
   async (event) => {
     const data = event.data?.data();
     if (!data) return;
-
-    const batch = db().batch();
-    if (data.authorId) {
-      batch.update(db().doc(`users/${data.authorId}`), {
-        postCount: FieldValue.increment(-1),
-      });
-    }
-    if (data.restaurantId) {
-      const updates: Record<string, unknown> = {
-        postCount: FieldValue.increment(-1),
-      };
-      if (typeof data.rating === "number") {
-        updates.ratingSum = FieldValue.increment(-data.rating);
-        updates.ratingCount = FieldValue.increment(-1);
-      }
-      batch.update(db().doc(`restaurants/${data.restaurantId}`), updates);
-    }
-    await batch.commit().catch(() => undefined);
-
-    if (data.restaurantId && typeof data.rating === "number") {
-      await recomputeRatingAvg(data.restaurantId);
-    }
+    await Promise.all([
+      changeAuthorPostCount(data.authorId, -1),
+      recomputeRestaurantStats(data.restaurantId),
+    ]);
 
     // Clean up subcollections (likes + comments) in pages.
     const postRef = db().doc(`posts/${event.params.postId}`);
@@ -170,14 +134,46 @@ export const onPostDeletedFn = onDocumentDeleted(
   },
 );
 
-async function recomputeRatingAvg(restaurantId: string): Promise<void> {
+async function changeAuthorPostCount(
+  authorId: unknown,
+  change: number,
+): Promise<void> {
+  if (typeof authorId !== "string" || !authorId) return;
+  // The author may have deleted their account.
+  await db()
+    .doc(`users/${authorId}`)
+    .update({ postCount: FieldValue.increment(change) })
+    .catch(() => undefined);
+}
+
+/**
+ * Counts the restaurant's posts and ratings from the posts themselves. App
+ * versions up to 1.0.1 also add to these totals, so incrementing here would
+ * count a post twice. Counting again also corrects totals already inflated.
+ */
+export async function recomputeRestaurantStats(
+  restaurantId: unknown,
+): Promise<void> {
+  if (typeof restaurantId !== "string" || !restaurantId) return;
   const ref = db().doc(`restaurants/${restaurantId}`);
-  const snap = await ref.get();
-  if (!snap.exists) return;
-  const d = snap.data() ?? {};
-  const count = typeof d.ratingCount === "number" ? d.ratingCount : 0;
-  const sum = typeof d.ratingSum === "number" ? d.ratingSum : 0;
-  await ref.update({
-    ratingAvg: count > 0 ? Math.round((sum / count) * 100) / 100 : null,
+  const posts = db()
+    .collection("posts")
+    .where("restaurantId", "==", restaurantId)
+    .select("rating");
+  await db().runTransaction(async (tx) => {
+    const [restaurant, snap] = await Promise.all([tx.get(ref), tx.get(posts)]);
+    if (!restaurant.exists) return;
+    const ratings = snap.docs
+      .map((doc) => doc.get("rating"))
+      .filter((rating): rating is number => typeof rating === "number");
+    const ratingSum = ratings.reduce((sum, rating) => sum + rating, 0);
+    tx.update(ref, {
+      postCount: snap.size,
+      ratingSum,
+      ratingCount: ratings.length,
+      ratingAvg: ratings.length > 0
+        ? Math.round((ratingSum / ratings.length) * 100) / 100
+        : null,
+    });
   });
 }
