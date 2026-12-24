@@ -32,6 +32,7 @@ abstract final class Routes {
   static const reservations = '/reservations';
   static const saved = '/saved';
   static const businessSetup = '/business/setup';
+  static const personalProfile = '/me';
   static const businessManage = '/business/manage';
   static const businessReservations = '/business/reservations';
   static const businessMap = '/business/location-map';

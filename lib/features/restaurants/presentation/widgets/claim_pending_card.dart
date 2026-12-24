@@ -21,9 +21,8 @@ class ClaimPendingCard extends StatelessWidget {
   final String? mapsUrl;
 
   String get _mailBody {
-    final maps = mapsUrl == null || mapsUrl!.isEmpty
-        ? restaurantName
-        : mapsUrl!;
+    final maps =
+        mapsUrl == null || mapsUrl!.isEmpty ? restaurantName : mapsUrl!;
     return 'I am claiming $restaurantName on TasteBump.\n\n'
         'Claim code: $claimCode\n'
         'Google listing: $maps\n\n'
@@ -92,7 +91,7 @@ class ClaimPendingCard extends StatelessWidget {
             Text(
               'Email $claimCode, the Google Maps link, and your proof photo '
               'to ${AppLegal.supportEmail}. We mark the page Verified Owner '
-              'after that review. Until then you cannot post as the restaurant.',
+              'after that review. Until then, your posts stay on your practice page.',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),

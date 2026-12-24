@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'claim_status.dart';
+import 'practice_restaurant.dart';
 
 /// How diner-tagged posts appear on a restaurant page.
 enum GuestFeedMode {
@@ -86,15 +87,19 @@ class Restaurant extends Equatable {
   /// Whether diner tags appear automatically or only after owner approval.
   final GuestFeedMode guestFeedMode;
 
+  /// Whether [uid] may use the owner tools: the verified owner of a real page,
+  /// or the owner of their own practice page.
+  bool canBeManagedBy(String? uid) =>
+      uid != null && ownerId == uid && (isClaimed || isPractice);
+
+  bool get isPractice => id == practiceRestaurantId;
   bool get isClaimed => claimStatus == ClaimStatus.claimed || claimed;
   bool get isPendingClaim => claimStatus == ClaimStatus.pending;
-  bool get isUnclaimed =>
-      claimStatus == ClaimStatus.unclaimed && !claimed;
+  bool get isUnclaimed => claimStatus == ClaimStatus.unclaimed && !claimed;
 
   bool get hasLocation => latitude != null && longitude != null;
 
-  double? get averageRating =>
-      ratingCount > 0 ? ratingSum / ratingCount : null;
+  double? get averageRating => ratingCount > 0 ? ratingSum / ratingCount : null;
 
   String? get priceLevelDisplay =>
       priceLevel != null ? r'$' * priceLevel!.clamp(1, 4) : null;
@@ -142,5 +147,15 @@ class Restaurant extends Equatable {
         followerCount,
         isFollowedByMe,
         guestFeedMode,
+        description,
+        coverUrl,
+        logoUrl,
+        city,
+        address,
+        phone,
+        website,
+        cuisines,
+        menuNotes,
+        ratingCount,
       ];
 }

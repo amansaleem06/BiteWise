@@ -6,8 +6,10 @@ import '../../../feed/data/models/post_model.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../feed/presentation/providers/feed_providers.dart';
 import '../../data/repositories/firestore_restaurant_repository.dart';
+import '../../domain/entities/practice_restaurant.dart';
 import '../../domain/entities/restaurant.dart';
 import '../../domain/repositories/restaurant_repository.dart';
+import 'practice_restaurant_provider.dart';
 
 final restaurantRepositoryProvider = Provider<RestaurantRepository>(
   (ref) => FirestoreRestaurantRepository(),
@@ -19,7 +21,12 @@ class RestaurantController
   RestaurantRepository get _repo => ref.read(restaurantRepositoryProvider);
 
   @override
-  Future<Restaurant> build(String restaurantId) => _repo.getById(restaurantId);
+  Future<Restaurant> build(String restaurantId) async {
+    if (restaurantId == practiceRestaurantId) {
+      return (await ref.watch(practiceRestaurantProvider.future)).restaurant;
+    }
+    return _repo.getById(restaurantId);
+  }
 
   Future<void> updatePage({
     required String description,
@@ -63,6 +70,12 @@ class RestaurantController
       state = AsyncData(current.copyWith(guestFeedMode: mode));
     }
     try {
+      if (arg == practiceRestaurantId) {
+        await ref
+            .read(practiceRestaurantStoreProvider)
+            ?.save({'guestFeedMode': mode.name});
+        return;
+      }
       await _repo.setGuestFeedMode(arg, mode);
     } catch (_) {
       if (current != null) state = AsyncData(current);
@@ -81,6 +94,13 @@ class RestaurantPostsController
 
   @override
   Future<FeedState> build(String restaurantId) async {
+    if (restaurantId == practiceRestaurantId) {
+      final practice = await ref.watch(practiceRestaurantProvider.future);
+      return FeedState(
+        posts: [...practice.pagePosts, ...practice.taggedPosts],
+        hasMore: false,
+      );
+    }
     await ref.watch(blockedUserIdsProvider.future);
     final page = await _repo.fetchPosts(restaurantId);
     return FeedState(
@@ -119,6 +139,14 @@ final restaurantPostsProvider = AsyncNotifierProvider.autoDispose
 /// first. Offers past their expiry date are left out.
 final restaurantPageKindPostsProvider = FutureProvider.autoDispose
     .family<List<Post>, ({String id, PagePostKind kind})>((ref, args) async {
+  if (args.id == practiceRestaurantId) {
+    final practice = await ref.watch(practiceRestaurantProvider.future);
+    final now = DateTime.now();
+    return practice.pagePosts
+        .where((post) => post.pageKind == args.kind)
+        .where((post) => post.expiresAt?.isAfter(now) ?? true)
+        .toList();
+  }
   final snap = await FirebaseFirestore.instance
       .collection('posts')
       .where('asRestaurantId', isEqualTo: args.id)
@@ -139,9 +167,16 @@ final restaurantPageKindPostsProvider = FutureProvider.autoDispose
 /// The restaurant's public reply to one review. Null when there is none.
 final reviewResponseProvider = StreamProvider.autoDispose
     .family<String?, ({String restaurantId, String postId})>(
-  (ref, args) => reviewResponseDoc(args.restaurantId, args.postId)
-      .snapshots()
-      .map((doc) => doc.data()?['response'] as String?),
+  (ref, args) {
+    if (args.restaurantId == practiceRestaurantId) {
+      return Stream.value(
+        ref.watch(practiceRestaurantProvider).valueOrNull?.replyTo(args.postId),
+      );
+    }
+    return reviewResponseDoc(args.restaurantId, args.postId)
+        .snapshots()
+        .map((doc) => doc.data()?['response'] as String?);
+  },
 );
 
 DocumentReference<Map<String, dynamic>> reviewResponseDoc(

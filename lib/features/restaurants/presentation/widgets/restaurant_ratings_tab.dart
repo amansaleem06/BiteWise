@@ -1,20 +1,24 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../app/router/routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/errors/error_text.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../feed/data/models/post_model.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../domain/entities/practice_restaurant.dart';
+import '../providers/practice_restaurant_provider.dart';
 import '../providers/restaurant_providers.dart';
+import 'open_restaurant_post.dart';
 
 final restaurantRatedPostsProvider = FutureProvider.autoDispose
     .family<List<Post>, String>((ref, restaurantId) async {
+  if (restaurantId == practiceRestaurantId) {
+    return (await ref.watch(practiceRestaurantProvider.future)).reviews;
+  }
   final snap = await FirebaseFirestore.instance
       .collection('posts')
       .where('restaurantId', isEqualTo: restaurantId)
@@ -58,9 +62,11 @@ class RestaurantRatingsTab extends ConsumerWidget {
             borderRadius: BorderRadius.circular(16),
           ),
           child: Text(
-            (restaurant?.isClaimed ?? false)
-                ? 'Diner ratings on this listing stay here, including reviews posted before the page was claimed. The restaurant cannot remove them.'
-                : 'Unclaimed listing. These ratings come from TasteBump diners and cannot be removed by a later owner.',
+            restaurantId == practiceRestaurantId
+                ? 'These are example reviews. Try replying to one.'
+                : (restaurant?.isClaimed ?? false)
+                    ? 'Diner ratings on this listing stay here, including reviews posted before the page was claimed. The restaurant cannot remove them.'
+                    : 'Unclaimed listing. These ratings come from TasteBump diners and cannot be removed by a later owner.',
             style: theme.textTheme.bodySmall,
           ),
         ),
@@ -74,6 +80,7 @@ class RestaurantRatingsTab extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         rated.when(
+          skipLoadingOnReload: true,
           loading: () => const Center(
             child: Padding(
               padding: EdgeInsets.all(24),
@@ -127,17 +134,14 @@ class RestaurantRatingsTab extends ConsumerWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        trailing: me != null &&
-                                restaurant != null &&
-                                restaurant.isClaimed &&
-                                restaurant.ownerId == me.uid
+                        trailing: restaurant?.canBeManagedBy(me?.uid) ?? false
                             ? TextButton(
                                 onPressed: () =>
-                                    _respond(context, restaurantId, p),
+                                    _respond(context, ref, restaurantId, p),
                                 child: const Text('Respond'),
                               )
                             : null,
-                        onTap: () => context.push(Routes.postPath(p.id)),
+                        onTap: () => openRestaurantPost(context, p),
                       ),
                       _ReviewResponse(restaurantId: restaurantId, postId: p.id),
                     ],
@@ -153,24 +157,34 @@ class RestaurantRatingsTab extends ConsumerWidget {
 
 Future<void> _respond(
   BuildContext context,
+  WidgetRef ref,
   String restaurantId,
   Post post,
 ) async {
-  final doc = reviewResponseDoc(restaurantId, post.id);
+  final practice = restaurantId == practiceRestaurantId;
   try {
-    final existing = await doc.get();
+    final existing = practice
+        ? ref.read(practiceRestaurantProvider).valueOrNull?.replyTo(post.id)
+        : (await reviewResponseDoc(restaurantId, post.id).get())
+            .data()?['response'] as String?;
     if (!context.mounted) return;
     final response = await showDialog<String>(
       context: context,
       builder: (_) => _ReplyDialog(
-        initialText: existing.data()?['response'] as String? ?? '',
+        initialText: existing ?? '',
       ),
     );
     if (response == null || response.isEmpty) return;
-    await doc.set({
-      'response': response,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    if (practice) {
+      await ref
+          .read(practiceRestaurantStoreProvider)
+          ?.replyToReview(post.id, response);
+    } else {
+      await reviewResponseDoc(restaurantId, post.id).set({
+        'response': response,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
     if (context.mounted) AppSnackbar.success(context, 'Reply saved');
   } catch (e) {
     if (context.mounted) AppSnackbar.error(context, userMessageFrom(e));

@@ -171,7 +171,7 @@ class _BusinessSetupScreenState extends ConsumerState<BusinessSetupScreen> {
               2 =>
                 'A random user can find this restaurant on Maps. Upload a photo only the owner would have: the storefront sign, or a business license.',
               3 =>
-                'The listing stays unclaimed until TasteBump support confirms your proof. You cannot post as the restaurant yet.',
+                'The listing stays unclaimed until TasteBump support confirms your proof. Until then, your posts stay on your practice page.',
               _ =>
                 'Pick the Google Maps listing that matches the name, address, and phone you entered.',
             },
@@ -284,8 +284,9 @@ class _BusinessSetupScreenState extends ConsumerState<BusinessSetupScreen> {
             ),
             const SizedBox(height: AppSpacing.lg),
             TextButton(
-              onPressed: () => context.go(Routes.profile),
-              child: const Text('Claim later from Profile'),
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go(Routes.explore),
+              child: const Text('Not now'),
             ),
           ] else if (_step == 2 && _selectedPlace != null) ...[
             ListTile(

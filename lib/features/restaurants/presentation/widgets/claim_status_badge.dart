@@ -18,7 +18,12 @@ class ClaimStatusBadge extends StatelessWidget {
     late final Color bg;
     late final Color fg;
 
-    if (restaurant.isClaimed) {
+    if (restaurant.isPractice) {
+      label = 'Practice page · only you see it';
+      icon = Icons.lock_outline_rounded;
+      bg = theme.colorScheme.secondaryContainer;
+      fg = theme.colorScheme.onSecondaryContainer;
+    } else if (restaurant.isClaimed) {
       label = 'Verified Owner';
       icon = Icons.verified_rounded;
       bg = AppColors.primary;
@@ -49,11 +54,13 @@ class ClaimStatusBadge extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: fg),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: fg,
-              fontWeight: FontWeight.w800,
+          Flexible(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],

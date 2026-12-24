@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/theme_mode_provider.dart';
 import '../../auth/domain/entities/app_user.dart';
 import '../../auth/presentation/providers/auth_providers.dart';
@@ -47,6 +48,14 @@ class _MainShellState extends ConsumerState<MainShell> {
       currentUserProvider
           .select((user) => user?.role == UserRole.restaurantOwner),
     );
+    // Restaurant accounts get their own dark bar to match their workspace.
+    final barColor = isRestaurant
+        ? AppColors.primaryDark
+        : scheme.surface.withValues(alpha: 0.94);
+    final selectedColor =
+        isRestaurant ? const Color(0xFFE9CDA8) : scheme.primary;
+    final idleColor =
+        isRestaurant ? const Color(0xFFD9C3BA) : scheme.onSurfaceVariant;
     return PopScope(
       canPop: index == 0,
       onPopInvokedWithResult: (didPop, result) {
@@ -58,7 +67,7 @@ class _MainShellState extends ConsumerState<MainShell> {
             ? null
             : DecoratedBox(
                 decoration: BoxDecoration(
-                  color: scheme.surface.withValues(alpha: 0.94),
+                  color: barColor,
                   border: Border(
                     top: BorderSide(
                       color: scheme.outlineVariant.withValues(alpha: 0.4),
@@ -135,8 +144,8 @@ class _MainShellState extends ConsumerState<MainShell> {
                                         index == itemIndex ? activeIcon : icon,
                                         size: 22,
                                         color: index == itemIndex
-                                            ? scheme.primary
-                                            : scheme.onSurfaceVariant,
+                                            ? selectedColor
+                                            : idleColor,
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
@@ -151,8 +160,8 @@ class _MainShellState extends ConsumerState<MainShell> {
                                                   ? FontWeight.w700
                                                   : FontWeight.w500,
                                               color: index == itemIndex
-                                                  ? scheme.primary
-                                                  : scheme.onSurfaceVariant,
+                                                  ? selectedColor
+                                                  : idleColor,
                                             ),
                                       ),
                                     ],

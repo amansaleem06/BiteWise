@@ -55,7 +55,7 @@ void main() {
   testWidgets('diners can reserve, message and read contact details',
       (tester) async {
     await _open(tester, 'diner', tab: 5);
-    expect(find.text('Reserve'), findsOneWidget);
+    expect(find.text('Reserve a table'), findsOneWidget);
     expect(find.bySemanticsLabel('Message restaurant'), findsOneWidget);
     for (final tab in ['Menu', 'Offers', 'Tagged', 'Reviews', 'About']) {
       expect(find.widgetWithText(Tab, tab), findsOneWidget);
@@ -68,7 +68,7 @@ void main() {
   testWidgets('owners do not get diner buttons on their own page',
       (tester) async {
     await _open(tester, 'owner');
-    expect(find.text('Reserve'), findsNothing);
+    expect(find.text('Reserve a table'), findsNothing);
     expect(find.text('Follow'), findsNothing);
     expect(find.text('Menu details have not been added yet.'), findsOneWidget);
     expect(tester.takeException(), isNull);

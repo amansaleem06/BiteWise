@@ -32,7 +32,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   var _chromeVisible = true;
 
   bool _onScroll(ScrollNotification n) {
-    if (n is UserScrollNotification) {
+    // Only up and down: sliding the cuisine row must not hide it.
+    if (n is UserScrollNotification && n.metrics.axis == Axis.vertical) {
       if (n.direction == ScrollDirection.reverse && _chromeVisible) {
         setState(() => _chromeVisible = false);
       } else if (n.direction == ScrollDirection.forward && !_chromeVisible) {
@@ -215,9 +216,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   alignment: Alignment.topCenter,
                   child: _chromeVisible
                       ? Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          padding: const EdgeInsets.only(bottom: 8),
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: Row(
                               children: [
                                 if (_tab == FeedTab.forYou) ...[

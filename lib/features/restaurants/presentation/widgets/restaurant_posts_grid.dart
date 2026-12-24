@@ -1,13 +1,12 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../../app/router/routes.dart';
 import '../../../../core/layout/app_breakpoints.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../providers/restaurant_providers.dart';
+import 'open_restaurant_post.dart';
 
 /// 3-column media grid of a restaurant's posts with infinite scroll.
 class RestaurantPostsGrid extends ConsumerWidget {
@@ -21,6 +20,7 @@ class RestaurantPostsGrid extends ConsumerWidget {
     final controller = ref.read(restaurantPostsProvider(restaurantId).notifier);
 
     return postsAsync.when(
+      skipLoadingOnReload: true,
       loading: () => const Center(
         child: CircularProgressIndicator(strokeWidth: 2.5),
       ),
@@ -55,7 +55,7 @@ class RestaurantPostsGrid extends ConsumerWidget {
             icon: Icons.photo_outlined,
             title: 'No official posts yet',
             subtitle:
-                'Diner photos tagged here show up in Mentions. Page posts appear in this grid.',
+                'Diner photos tagged here show up in Tagged. Page posts appear in this grid.',
           );
         }
 
@@ -98,7 +98,7 @@ class _GridTile extends StatelessWidget {
       button: true,
       label: 'Open restaurant post',
       child: GestureDetector(
-        onTap: () => context.push(Routes.postPath(post.id)),
+        onTap: () => openRestaurantPost(context, post),
         child: _buildTile(context, media),
       ),
     );

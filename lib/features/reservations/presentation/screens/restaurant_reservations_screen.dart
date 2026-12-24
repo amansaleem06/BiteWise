@@ -8,6 +8,8 @@ import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../../core/widgets/async_error_view.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../restaurants/domain/entities/practice_restaurant.dart';
+import '../../../restaurants/presentation/providers/practice_restaurant_provider.dart';
 import '../../domain/entities/reservation.dart';
 import '../providers/reservation_providers.dart';
 
@@ -18,18 +20,37 @@ class RestaurantReservationsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final me = ref.watch(currentUserProvider);
-    final restaurantId =
-        (me?.hasVerifiedBusiness ?? false) ? me?.ownedRestaurantId ?? '' : '';
+    final restaurantId = me?.managedRestaurantId ?? '';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Reservations')),
+      appBar: AppBar(
+        title: const Text('Reservations'),
+        actions: [
+          if (restaurantId == practiceRestaurantId)
+            TextButton(
+              onPressed: () async {
+                try {
+                  await ref
+                      .read(practiceRestaurantStoreProvider)
+                      ?.resetBookings();
+                } catch (e) {
+                  if (context.mounted) {
+                    AppSnackbar.error(context, userMessageFrom(e));
+                  }
+                }
+              },
+              child: const Text('Reset examples'),
+            ),
+        ],
+      ),
       body: restaurantId.isEmpty
           ? const AppEmptyState(
               icon: Icons.storefront_outlined,
-              title: 'Verify your restaurant first',
-              subtitle: 'Bookings appear here once your claim is approved.',
+              title: 'For restaurant accounts',
+              subtitle: 'Sign in with a restaurant account to manage bookings.',
             )
           : ref.watch(restaurantReservationsProvider(restaurantId)).when(
+                skipLoadingOnReload: true,
                 loading: () => const Center(
                   child: CircularProgressIndicator(strokeWidth: 2.5),
                 ),
@@ -117,9 +138,16 @@ class _BookingCardState extends ConsumerState<_BookingCard> {
   Future<void> _respond({required bool accept}) async {
     setState(() => _busy = true);
     try {
-      await ref
-          .read(reservationRepositoryProvider)
-          .respond(widget.reservation.id, accept: accept);
+      final id = widget.reservation.id;
+      if (isPracticeId(id)) {
+        await ref
+            .read(practiceRestaurantStoreProvider)
+            ?.answerBooking(id, accept: accept);
+      } else {
+        await ref
+            .read(reservationRepositoryProvider)
+            .respond(id, accept: accept);
+      }
       if (mounted) {
         AppSnackbar.success(
           context,

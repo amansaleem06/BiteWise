@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../app/router/routes.dart';
@@ -19,11 +20,13 @@ import '../../../feed/domain/entities/post.dart';
 import '../../../messages/domain/entities/chat.dart';
 import '../../../messages/presentation/providers/chat_providers.dart';
 import '../../../reservations/presentation/widgets/booking_sheet.dart';
+import '../../../shell/presentation/swipe_branches.dart';
 import '../../../stories/presentation/screens/story_edit_screen.dart';
 import '../../domain/entities/restaurant.dart';
 import '../providers/restaurant_providers.dart';
 import '../widgets/claim_pending_card.dart';
 import '../widgets/claim_status_badge.dart';
+import '../widgets/open_restaurant_post.dart';
 import '../widgets/restaurant_mentions_tab.dart';
 import '../widgets/restaurant_posts_grid.dart';
 import '../widgets/restaurant_ratings_tab.dart';
@@ -53,6 +56,7 @@ class RestaurantScreen extends ConsumerWidget {
 
     return Scaffold(
       body: restaurantAsync.when(
+        skipLoadingOnReload: true,
         loading: () => const _RestaurantSkeleton(),
         error: (_, __) => _ErrorView(
           onRetry: () =>
@@ -198,15 +202,17 @@ class _RestaurantBody extends StatelessWidget {
             ),
           ),
         ],
-        body: TabBarView(
-          children: [
-            RestaurantPostsGrid(restaurantId: restaurant.id),
-            _RestaurantMenuTab(restaurant: restaurant),
-            _RestaurantOffersTab(restaurant: restaurant),
-            RestaurantMentionsTab(restaurant: restaurant),
-            RestaurantRatingsTab(restaurantId: restaurant.id),
-            _AboutTab(restaurant: restaurant),
-          ],
+        body: SwipeHandoff(
+          child: TabBarView(
+            children: [
+              RestaurantPostsGrid(restaurantId: restaurant.id),
+              _RestaurantMenuTab(restaurant: restaurant),
+              _RestaurantOffersTab(restaurant: restaurant),
+              RestaurantMentionsTab(restaurant: restaurant),
+              RestaurantRatingsTab(restaurantId: restaurant.id),
+              _AboutTab(restaurant: restaurant),
+            ],
+          ),
         ),
       ),
     );
@@ -329,10 +335,14 @@ class _IdentitySection extends ConsumerWidget {
     final canClaim = me != null &&
         me.isBusiness &&
         restaurant.isUnclaimed &&
+        !restaurant.isPractice &&
         !pendingHere &&
         (me.ownedRestaurantId == null || me.ownedRestaurantId!.isEmpty);
-    final isVerifiedOwner =
-        me != null && restaurant.ownerId == me.uid && restaurant.isClaimed;
+    final canManage = restaurant.canBeManagedBy(me?.uid);
+    final place = [
+      if (restaurant.cuisines.isNotEmpty) restaurant.cuisines.first,
+      if (restaurant.city?.isNotEmpty ?? false) restaurant.city!,
+    ].join(' · ');
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -348,7 +358,7 @@ class _IdentitySection extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               CircleAvatar(
-                radius: 32,
+                radius: 42,
                 backgroundColor: AppColors.primaryLight,
                 backgroundImage: restaurant.logoUrl != null
                     ? CachedNetworkImageProvider(restaurant.logoUrl!)
@@ -368,14 +378,18 @@ class _IdentitySection extends ConsumerWidget {
                   children: [
                     Text(
                       restaurant.name,
-                      style: theme.textTheme.headlineMedium,
+                      style: GoogleFonts.fraunces(
+                        fontSize: 27,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.xxs),
                     ClaimStatusBadge(restaurant: restaurant),
-                    if (restaurant.city != null) ...[
+                    if (place.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.xxs),
                       Text(
-                        restaurant.city!,
+                        place,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -390,50 +404,44 @@ class _IdentitySection extends ConsumerWidget {
                         ),
                       ),
                     ],
-                    const SizedBox(height: AppSpacing.xxs),
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xxs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (rating != null) ...[
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 18,
-                            color: AppColors.ratingStar,
-                          ),
-                          Text(
-                            '${rating.toStringAsFixed(1)} '
-                            '(${Formatters.compactCount(restaurant.ratingCount)})',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ],
-                        if (restaurant.priceLevelDisplay != null)
-                          Text(
-                            restaurant.priceLevelDisplay!,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: theme.colorScheme.primary,
-                            ),
-                          ),
-                        Text(
-                          '${Formatters.compactCount(restaurant.followerCount)} followers',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                    if (restaurant.priceLevelDisplay != null)
+                      Text(
+                        restaurant.priceLevelDisplay!,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.primary,
                         ),
-                      ],
-                    ),
+                      ),
                   ],
                 ),
               ),
             ],
           ),
-          if (restaurant.cuisines.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              _Stat(
+                value: rating?.toStringAsFixed(1) ?? '–',
+                label: 'Rating',
+                star: rating != null,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              _Stat(
+                value: Formatters.compactCount(restaurant.ratingCount),
+                label: 'Reviews',
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              _Stat(
+                value: Formatters.compactCount(restaurant.followerCount),
+                label: 'Followers',
+              ),
+            ],
+          ),
+          if (restaurant.cuisines.length > 1) ...[
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.xs,
               children: [
-                for (final cuisine in restaurant.cuisines.take(4))
+                for (final cuisine in restaurant.cuisines.skip(1).take(4))
                   Chip(
                     label: Text(cuisine),
                     backgroundColor: theme.colorScheme.surfaceContainerHighest,
@@ -459,42 +467,36 @@ class _IdentitySection extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: AppSpacing.md),
-          if (!isVerifiedOwner)
+          if (!canManage)
             Row(
               children: [
                 Expanded(
-                  child: restaurant.isFollowedByMe
-                      ? OutlinedButton(
-                          onPressed: onToggleFollow,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(44),
-                          ),
-                          child: const Text('Following'),
-                        )
-                      : FilledButton(
-                          onPressed: onToggleFollow,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(44),
-                          ),
-                          child: const Text('Follow'),
-                        ),
+                  child: FilledButton.icon(
+                    onPressed: () => BookingSheet.show(context, restaurant),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                    icon: const Icon(Icons.calendar_month_outlined, size: 20),
+                    label: const Text('Reserve a table'),
+                  ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 OutlinedButton(
-                  onPressed: () => BookingSheet.show(context, restaurant),
+                  onPressed: onToggleFollow,
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 44),
+                    minimumSize: const Size(0, 48),
                     padding:
                         const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                   ),
-                  child: const Text('Reserve'),
+                  child:
+                      Text(restaurant.isFollowedByMe ? 'Following' : 'Follow'),
                 ),
                 if (restaurant.isClaimed && restaurant.ownerId != null) ...[
                   const SizedBox(width: AppSpacing.xs),
                   OutlinedButton(
                     onPressed: () => _openMessage(context, ref),
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 44),
+                      minimumSize: const Size(48, 48),
                       padding:
                           const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                     ),
@@ -506,7 +508,7 @@ class _IdentitySection extends ConsumerWidget {
                 ],
               ],
             ),
-          if (isVerifiedOwner) ...[
+          if (canManage) ...[
             Row(
               children: [
                 Expanded(
@@ -516,24 +518,26 @@ class _IdentitySection extends ConsumerWidget {
                     label: const Text('Post'),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.xs),
-                OutlinedButton(
-                  onPressed: () async {
-                    final image = await ImagePicker().pickImage(
-                      source: ImageSource.gallery,
-                      imageQuality: 90,
-                    );
-                    if (image == null || !context.mounted) return;
-                    await context.push(
-                      Routes.storyEdit,
-                      extra: StoryEditArgs(image),
-                    );
-                  },
-                  child: const Icon(
-                    Icons.auto_awesome_outlined,
-                    semanticLabel: 'Add story',
+                if (!restaurant.isPractice)
+                  const SizedBox(width: AppSpacing.xs),
+                if (!restaurant.isPractice)
+                  OutlinedButton(
+                    onPressed: () async {
+                      final image = await ImagePicker().pickImage(
+                        source: ImageSource.gallery,
+                        imageQuality: 90,
+                      );
+                      if (image == null || !context.mounted) return;
+                      await context.push(
+                        Routes.storyEdit,
+                        extra: StoryEditArgs(image),
+                      );
+                    },
+                    child: const Icon(
+                      Icons.auto_awesome_outlined,
+                      semanticLabel: 'Add story',
+                    ),
                   ),
-                ),
                 const SizedBox(width: AppSpacing.xs),
                 OutlinedButton(
                   onPressed: () => context.push(
@@ -601,6 +605,45 @@ class _IdentitySection extends ConsumerWidget {
             const SizedBox(height: AppSpacing.sm),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label, this.star = false});
+
+  final String value;
+  final String label;
+  final bool star;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(value, style: theme.textTheme.titleLarge),
+                if (star)
+                  const Icon(
+                    Icons.star_rounded,
+                    size: 20,
+                    color: AppColors.ratingStar,
+                  ),
+              ],
+            ),
+            Text(label, style: theme.textTheme.bodySmall),
+          ],
+        ),
       ),
     );
   }
@@ -777,6 +820,7 @@ class _PagePosts extends ConsumerWidget {
     final provider =
         restaurantPageKindPostsProvider((id: restaurantId, kind: kind));
     return ref.watch(provider).when(
+          skipLoadingOnReload: true,
           loading: () => const Padding(
             padding: EdgeInsets.all(AppSpacing.lg),
             child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -813,7 +857,7 @@ class _PagePosts extends ConsumerWidget {
                               post.caption.isNotEmpty
                           ? Text(post.caption)
                           : null,
-                      onTap: () => context.push(Routes.postPath(post.id)),
+                      onTap: () => openRestaurantPost(context, post),
                     ),
                   ),
               ],

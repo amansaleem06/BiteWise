@@ -33,6 +33,7 @@ import '../../features/restaurants/presentation/screens/edit_restaurant_screen.d
 import '../../features/restaurants/presentation/screens/restaurant_screen.dart';
 import '../../features/restaurants/presentation/screens/restaurant_manage_screen.dart';
 import '../../features/shell/presentation/main_shell.dart';
+import '../../features/shell/presentation/swipe_branches.dart';
 import '../../features/stories/presentation/screens/story_edit_screen.dart';
 import '../../features/stories/presentation/screens/story_viewer_screen.dart';
 import '../../features/taste/presentation/screens/taste_passport_screen.dart';
@@ -96,11 +97,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
       // Signed in — leave the auth funnel.
       if (onAuthScreen || loc == Routes.verifyEmail || loc == '/accept-terms') {
-        if (user.needsBusinessDetails) return Routes.businessSetup;
-        return Routes.home;
-      }
-      if (user.needsBusinessDetails && loc != Routes.businessSetup) {
-        return Routes.businessSetup;
+        return user.isBusiness ? Routes.explore : Routes.home;
       }
       return null;
     },
@@ -216,6 +213,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const BusinessSetupScreen(),
       ),
       GoRoute(
+        path: Routes.personalProfile,
+        builder: (_, __) => const ProfileScreen(),
+      ),
+      GoRoute(
         path: Routes.businessManage,
         builder: (_, __) => const RestaurantManageScreen(),
       ),
@@ -255,7 +256,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.create,
         builder: (_, __) => const CreateScreen(),
       ),
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+        navigatorContainerBuilder: (_, navigationShell, children) =>
+            SwipeBranches(
+          navigationShell: navigationShell,
+          children: children,
+        ),
         builder: (context, state, navigationShell) =>
             MainShell(navigationShell: navigationShell),
         branches: [
@@ -315,11 +321,9 @@ class _AccountHome extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    final restaurantId = user?.ownedRestaurantId;
-    return user?.role == UserRole.restaurantOwner &&
-            restaurantId != null &&
-            restaurantId.isNotEmpty
-        ? RestaurantScreen(restaurantId: restaurantId)
-        : const ProfileScreen();
+    final id = user?.managedRestaurantId;
+    return id == null
+        ? const ProfileScreen()
+        : RestaurantScreen(key: ValueKey(id), restaurantId: id);
   }
 }

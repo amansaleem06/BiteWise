@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../../restaurants/domain/entities/claim_status.dart';
+import '../../../restaurants/domain/entities/practice_restaurant.dart';
 
 /// Who may start a new conversation with this account.
 enum MessagePrivacy {
@@ -140,6 +141,14 @@ class AppUser extends Equatable {
       businessVerificationStatus == BusinessVerificationStatus.verified &&
       ownedRestaurantId != null &&
       ownedRestaurantId!.isNotEmpty;
+
+  /// The page this account's owner tools work on: the verified restaurant, or a
+  /// private practice page until then. Null for personal accounts.
+  String? get managedRestaurantId => !isBusiness
+      ? null
+      : hasVerifiedBusiness
+          ? ownedRestaurantId
+          : practiceRestaurantId;
 
   bool get needsBusinessDetails {
     if (!isBusiness) return false;

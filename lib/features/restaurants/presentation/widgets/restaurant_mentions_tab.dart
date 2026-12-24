@@ -1,10 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../app/router/routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/errors/error_text.dart';
@@ -12,8 +10,11 @@ import '../../../../core/widgets/app_snackbar.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../feed/presentation/providers/feed_providers.dart';
+import '../../domain/entities/practice_restaurant.dart';
 import '../../domain/entities/restaurant.dart';
+import '../providers/practice_restaurant_provider.dart';
 import '../providers/restaurant_providers.dart';
+import 'open_restaurant_post.dart';
 
 /// Diner posts that tagged this restaurant — separate from official page posts.
 class RestaurantMentionsTab extends ConsumerWidget {
@@ -25,13 +26,13 @@ class RestaurantMentionsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final me = ref.watch(currentUserProvider);
-    final isOwner =
-        me != null && restaurant.ownerId == me.uid && restaurant.isClaimed;
+    final isOwner = restaurant.canBeManagedBy(me?.uid);
     final postsAsync = ref.watch(restaurantPostsProvider(restaurant.id));
     final controller =
         ref.read(restaurantPostsProvider(restaurant.id).notifier);
 
     return postsAsync.when(
+      skipLoadingOnReload: true,
       loading: () => const Center(
         child: CircularProgressIndicator(strokeWidth: 2.5),
       ),
@@ -186,7 +187,7 @@ class _MentionTile extends ConsumerWidget {
         borderRadius: BorderRadius.circular(AppRadius.lg),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          onTap: () => context.push(Routes.postPath(post.id)),
+          onTap: () => openRestaurantPost(context, post),
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Row(
@@ -246,14 +247,24 @@ class _MentionTile extends ConsumerWidget {
                   PopupMenuButton<String>(
                     onSelected: (value) async {
                       try {
+                        if (isPracticeId(post.id)) {
+                          await ref
+                              .read(practiceRestaurantStoreProvider)
+                              ?.moderateTag(post.id, show: value == 'show');
+                          return;
+                        }
                         if (value == 'show') {
-                          await ref.read(feedRepositoryProvider).moderateMention(
+                          await ref
+                              .read(feedRepositoryProvider)
+                              .moderateMention(
                                 post.id,
                                 approved: true,
                                 hidden: false,
                               );
                         } else {
-                          await ref.read(feedRepositoryProvider).moderateMention(
+                          await ref
+                              .read(feedRepositoryProvider)
+                              .moderateMention(
                                 post.id,
                                 approved: false,
                                 hidden: true,

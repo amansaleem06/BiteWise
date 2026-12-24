@@ -142,6 +142,8 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
 
   Future<void> _publish() async {
     FocusScope.of(context).unfocus();
+    final me = ref.read(currentUserProvider);
+    final practice = me != null && me.isBusiness && !me.hasVerifiedBusiness;
     final error = await ref.read(createPostControllerProvider.notifier).submit(
           dishName: _dish.text,
           caption: _caption.text,
@@ -165,8 +167,11 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
       });
       await _drafts.clear();
       if (!mounted) return;
-      AppSnackbar.success(context, 'Posted!');
-      context.go(Routes.home);
+      AppSnackbar.success(
+        context,
+        practice ? 'Saved to your practice page' : 'Posted!',
+      );
+      context.go(practice ? Routes.profile : Routes.home);
     }
   }
 
@@ -227,13 +232,14 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
               child: Card(
                 color: AppColors.accentLight,
                 child: const ListTile(
-                  title: Text('Verify your restaurant to publish'),
+                  title: Text('Practice post'),
                   subtitle: Text(
-                      'Restaurant content is available after your claim is approved.'),
+                    'Saved to your practice page. Only you can see it until your restaurant is verified.',
+                  ),
                 ),
               ),
             ),
-          if (actingAsPage) ...[
+          if (isRestaurantAccount) ...[
             const SizedBox(height: AppSpacing.sm),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -267,7 +273,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                           _scheduleDraftSave();
                         },
                       ),
-                      if (isRestaurantAccount)
+                      if (actingAsPage)
                         ActionChip(
                           avatar:
                               const Icon(Icons.auto_awesome_outlined, size: 18),
@@ -328,11 +334,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
               children: [
                 const _SectionLabel('Tag restaurant'),
                 Text(
-                  restaurantLocked
-                      ? 'Publishes as ${state.restaurant?.name ?? 'the restaurant page'} — diners see the business, not your personal name.'
-                      : state.rating != null
-                          ? 'Required when you add a rating. Your name stays on the post; the restaurant can show it in Mentions.'
-                          : 'Optional. Tagging a restaurant keeps your name on the post and lists it in their Mentions — not as a page post.',
+                  isRestaurantAccount && !actingAsPage
+                      ? 'Your restaurant is added for you.'
+                      : restaurantLocked
+                          ? 'Publishes as ${state.restaurant?.name ?? 'the restaurant page'} — diners see the business, not your personal name.'
+                          : state.rating != null
+                              ? 'Required when you add a rating. Your name stays on the post; the restaurant can show it in Mentions.'
+                              : 'Optional. Tagging a restaurant keeps your name on the post and lists it in their Mentions — not as a page post.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -347,7 +355,10 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                     ),
                   ),
                   title: Text(
-                    state.restaurant?.name ?? 'Tag a restaurant (optional)',
+                    state.restaurant?.name ??
+                        (isRestaurantAccount
+                            ? me?.businessName ?? 'Your restaurant'
+                            : 'Tag a restaurant (optional)'),
                     style: state.restaurant == null
                         ? theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
@@ -567,24 +578,12 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
                   const SizedBox(height: AppSpacing.sm),
                 ],
                 AppButton(
-                  label: 'Publish',
+                  label: isRestaurantAccount && !actingAsPage
+                      ? 'Save to practice page'
+                      : 'Publish',
                   isLoading: state.isSubmitting,
-                  onPressed:
-                      state.canSubmit && (!isRestaurantAccount || actingAsPage)
-                          ? _publish
-                          : null,
+                  onPressed: state.canSubmit ? _publish : null,
                 ),
-                if (isRestaurantAccount && !actingAsPage)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.sm),
-                    child: Text(
-                      'Your restaurant must be verified before it can publish.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
                 if (!state.canSubmit && !state.isSubmitting) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text(

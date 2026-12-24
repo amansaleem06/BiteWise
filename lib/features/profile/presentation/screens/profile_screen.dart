@@ -33,11 +33,14 @@ class ProfileScreen extends ConsumerWidget {
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        leading: IconButton(
-          tooltip: 'Create post',
-          icon: const Icon(Icons.add_rounded),
-          onPressed: () => context.push(Routes.create),
-        ),
+        // Restaurant accounts open this screen from Manage and need Back.
+        leading: Navigator.canPop(context)
+            ? null
+            : IconButton(
+                tooltip: 'Create post',
+                icon: const Icon(Icons.add_rounded),
+                onPressed: () => context.push(Routes.create),
+              ),
         title: Text(
           'Profile',
           style: GoogleFonts.fraunces(

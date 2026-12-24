@@ -12,7 +12,9 @@ import '../../../../core/services/media_upload_service.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../domain/entities/practice_restaurant.dart';
 import '../../domain/entities/restaurant.dart';
+import '../providers/practice_restaurant_provider.dart';
 import '../providers/restaurant_providers.dart';
 
 /// Owner-only editor for the public restaurant page (logo, cover, about, menu).
@@ -27,6 +29,10 @@ class EditRestaurantScreen extends ConsumerStatefulWidget {
 }
 
 class _EditRestaurantScreenState extends ConsumerState<EditRestaurantScreen> {
+  final _name = TextEditingController();
+  final _cuisine = TextEditingController();
+  final _city = TextEditingController();
+  final _address = TextEditingController();
   final _description = TextEditingController();
   final _website = TextEditingController();
   final _phone = TextEditingController();
@@ -36,8 +42,15 @@ class _EditRestaurantScreenState extends ConsumerState<EditRestaurantScreen> {
   String? _logoUrl;
   String? _coverUrl;
 
+  /// Name and location of a verified page come from its Maps listing.
+  bool get _practice => widget.restaurantId == practiceRestaurantId;
+
   @override
   void dispose() {
+    _name.dispose();
+    _cuisine.dispose();
+    _city.dispose();
+    _address.dispose();
     _description.dispose();
     _website.dispose();
     _phone.dispose();
@@ -50,6 +63,10 @@ class _EditRestaurantScreenState extends ConsumerState<EditRestaurantScreen> {
     final restaurant =
         ref.read(restaurantControllerProvider(widget.restaurantId)).valueOrNull;
     if (restaurant == null) return;
+    _name.text = restaurant.name;
+    _cuisine.text = restaurant.cuisines.join(', ');
+    _city.text = restaurant.city ?? '';
+    _address.text = restaurant.address ?? '';
     _description.text = restaurant.description ?? '';
     _website.text = restaurant.website ?? '';
     _phone.text = restaurant.phone ?? '';
@@ -90,16 +107,34 @@ class _EditRestaurantScreenState extends ConsumerState<EditRestaurantScreen> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await ref
-          .read(restaurantControllerProvider(widget.restaurantId).notifier)
-          .updatePage(
-            description: _description.text,
-            website: _website.text,
-            phone: _phone.text,
-            menuNotes: _menu.text,
-            logoUrl: _logoUrl,
-            coverUrl: _coverUrl,
-          );
+      if (_practice) {
+        await ref.read(practiceRestaurantStoreProvider)?.save({
+          'name': _name.text.trim(),
+          'cuisines': [
+            for (final cuisine in _cuisine.text.split(','))
+              if (cuisine.trim().isNotEmpty) cuisine.trim(),
+          ],
+          'city': _city.text.trim(),
+          'address': _address.text.trim(),
+          'description': _description.text.trim(),
+          'website': _website.text.trim(),
+          'phone': _phone.text.trim(),
+          'menuNotes': _menu.text.trim(),
+          'logoUrl': _logoUrl,
+          'coverUrl': _coverUrl,
+        });
+      } else {
+        await ref
+            .read(restaurantControllerProvider(widget.restaurantId).notifier)
+            .updatePage(
+              description: _description.text,
+              website: _website.text,
+              phone: _phone.text,
+              menuNotes: _menu.text,
+              logoUrl: _logoUrl,
+              coverUrl: _coverUrl,
+            );
+      }
       if (!mounted) return;
       AppSnackbar.success(context, 'Restaurant page updated');
       context.pop();
@@ -130,7 +165,9 @@ class _EditRestaurantScreenState extends ConsumerState<EditRestaurantScreen> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
             Text(
-              'This is the public restaurant identity. Your personal name and phone from setup stay private.',
+              _practice
+                  ? 'This is your practice page. Only you can see it.'
+                  : 'This is the public restaurant identity. Your personal name and phone from setup stay private.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -179,6 +216,22 @@ class _EditRestaurantScreenState extends ConsumerState<EditRestaurantScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
+            if (_practice) ...[
+              for (final (controller, label) in [
+                (_name, 'Restaurant name'),
+                (_cuisine, 'Cuisine, such as Italian'),
+                (_city, 'City'),
+                (_address, 'Address'),
+              ]) ...[
+                TextField(
+                  controller: controller,
+                  maxLength: 120,
+                  decoration:
+                      InputDecoration(labelText: label, counterText: ''),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+            ],
             TextField(
               controller: _description,
               maxLines: 4,

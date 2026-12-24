@@ -13,6 +13,7 @@ import '../../../feed/presentation/providers/feed_providers.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../../restaurants/domain/entities/restaurant_ref.dart';
 import '../../../restaurants/presentation/providers/page_identity_provider.dart';
+import '../../../restaurants/presentation/providers/practice_restaurant_provider.dart';
 import '../../../restaurants/presentation/providers/restaurant_providers.dart';
 import '../../data/repositories/firebase_create_post_repository.dart';
 import '../../domain/repositories/create_post_repository.dart';
@@ -183,7 +184,22 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
     }
 
     final actingAsPage = ref.read(pageIdentityProvider).actingAsPage;
+    // Unverified restaurants save to their private page and never publish.
+    final practice =
+        !actingAsPage && (ref.read(currentUserProvider)?.isBusiness ?? false);
     try {
+      if (practice) {
+        await ref.read(practiceRestaurantStoreProvider)!.addPost(
+              images: state.images,
+              caption: caption,
+              dishName: dishName,
+              pageKind: pageKind,
+              expiresAt: expiresAt,
+              onProgress: (p) => state = state.copyWith(progress: p),
+            );
+        state = const CreatePostState();
+        return null;
+      }
       await ref.read(createPostRepositoryProvider).publishPost(
             images: state.images,
             restaurant: state.restaurant,

@@ -12,6 +12,7 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/errors/error_text.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_snackbar.dart';
+import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../taste/domain/palette_copy.dart';
 import '../providers/feed_providers.dart';
 import 'feed_shimmer.dart';
@@ -139,19 +140,22 @@ class _FeedListState extends ConsumerState<FeedList> {
                                 ? PaletteCopy.emptyFeedSubtitle
                                 : 'Be the first to share a delicious bite.',
                     actionLabel: widget.cuisineFilter == null &&
-                                widget.tab == FeedTab.following
-                            ? 'Explore food lovers'
-                            : widget.cuisineFilter == null &&
-                                    widget.tab == FeedTab.forYou
-                                ? 'Share a plate'
-                                : null,
+                            widget.tab == FeedTab.following
+                        ? 'Explore food lovers'
+                        : widget.cuisineFilter == null &&
+                                widget.tab == FeedTab.forYou
+                            ? 'Share a plate'
+                            : null,
                     onAction: widget.cuisineFilter == null &&
-                                widget.tab == FeedTab.following
-                            ? () => context.go(Routes.explore)
-                            : widget.cuisineFilter == null &&
-                                    widget.tab == FeedTab.forYou
-                                ? () => context.go(Routes.create)
-                                : null,
+                            widget.tab == FeedTab.following
+                        ? () =>
+                            ref.read(currentUserProvider)?.isBusiness == true
+                                ? context.push(Routes.businessMap)
+                                : context.go(Routes.explore)
+                        : widget.cuisineFilter == null &&
+                                widget.tab == FeedTab.forYou
+                            ? () => context.go(Routes.create)
+                            : null,
                   ),
                 ),
               ],
