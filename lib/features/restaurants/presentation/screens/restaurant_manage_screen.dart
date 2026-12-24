@@ -371,28 +371,77 @@ class _ClaimCard extends StatelessWidget {
   Widget build(BuildContext context) => _Panel(
         color: AppColors.primaryLight,
         onTap: () => context.push(Routes.businessSetup),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(
-              Icons.storefront_outlined,
-              size: 34,
-              color: AppColors.primaryDark,
+            Row(
+              children: [
+                const Icon(
+                  Icons.storefront_outlined,
+                  size: 34,
+                  color: AppColors.primaryDark,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: _TitleAndText(
+                    title: pending
+                        ? 'Claim under review'
+                        : 'Claim your restaurant',
+                    text: pending
+                        ? 'We\'re checking your proof. Guests can tag, book and see '
+                            'your page once it\'s approved.'
+                        : 'Optional. Once approved, guests can tag you and book, '
+                            'and your posts go public.',
+                    titleColor: AppColors.primaryDark,
+                    textColor: AppColors.textSecondaryLight,
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.primaryDark,
+                ),
+              ],
             ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: _TitleAndText(
-                title: pending ? 'Claim under review' : 'Claim your restaurant',
-                text: pending
-                    ? 'Your public page opens after we check your proof.'
-                    : 'Optional. Verify it when you\'re ready to go public '
-                        'and take real bookings.',
-                titleColor: AppColors.primaryDark,
-                textColor: AppColors.textSecondaryLight,
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                const _Stage(label: '1. Look around', reached: true),
+                const SizedBox(width: AppSpacing.xs),
+                _Stage(label: '2. Under review', reached: pending),
+                const SizedBox(width: AppSpacing.xs),
+                const _Stage(label: '3. Open to guests', reached: false),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
+class _Stage extends StatelessWidget {
+  const _Stage({required this.label, required this.reached});
+
+  final String label;
+  final bool reached;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: 4,
+              decoration: BoxDecoration(
+                color: reached ? AppColors.primary : const Color(0xFFCDB9A6),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
               ),
             ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: AppColors.primaryDark,
+            const SizedBox(height: AppSpacing.xxs),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AppColors.primaryDark,
+                    fontWeight: reached ? FontWeight.w800 : FontWeight.w500,
+                  ),
             ),
           ],
         ),

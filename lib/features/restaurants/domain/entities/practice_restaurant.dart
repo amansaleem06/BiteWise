@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../auth/domain/entities/app_user.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../reservations/domain/entities/reservation.dart';
+import 'claim_status.dart';
 import 'restaurant.dart';
 
 /// Id the restaurant screens use for the owner's private practice page.
@@ -50,6 +51,9 @@ class PracticeRestaurant {
       id: practiceRestaurantId,
       name: name,
       ownerId: owner.uid,
+      claimStatus: (owner.pendingClaimRestaurantId?.isNotEmpty ?? false)
+          ? ClaimStatus.pending
+          : ClaimStatus.unclaimed,
       description: _text('description'),
       city: _text('city'),
       address: _text('address') ?? owner.businessAddress,

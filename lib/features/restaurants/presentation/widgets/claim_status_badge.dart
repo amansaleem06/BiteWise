@@ -19,8 +19,12 @@ class ClaimStatusBadge extends StatelessWidget {
     late final Color fg;
 
     if (restaurant.isPractice) {
-      label = 'Practice page · only you see it';
-      icon = Icons.lock_outline_rounded;
+      label = restaurant.isPendingClaim
+          ? 'Under review · only you see it'
+          : 'Practice page · only you see it';
+      icon = restaurant.isPendingClaim
+          ? Icons.hourglass_top_rounded
+          : Icons.lock_outline_rounded;
       bg = theme.colorScheme.secondaryContainer;
       fg = theme.colorScheme.onSecondaryContainer;
     } else if (restaurant.isClaimed) {

@@ -47,14 +47,18 @@ class _FakeStore extends Fake implements PracticeRestaurantStore {
       _put('replies', id, reply);
 }
 
-Future<void> _open(WidgetTester tester, Widget screen) async {
+Future<void> _open(
+  WidgetTester tester,
+  Widget screen, {
+  AppUser owner = _owner,
+}) async {
   tester.view.physicalSize = const Size(400, 1500);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        currentUserProvider.overrideWithValue(_owner),
+        currentUserProvider.overrideWithValue(owner),
         practiceRestaurantStoreProvider.overrideWithValue(_FakeStore()),
         hasUnreadNotificationsProvider.overrideWith((_) => Stream.value(false)),
       ],
@@ -101,6 +105,30 @@ void main() {
     expect(find.text('Sam Smith'), findsNothing);
     expect(find.text('Claim your restaurant'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a sent claim shows as under review and keeps the tools',
+      (tester) async {
+    const waiting = AppUser(
+      uid: 'owner',
+      email: 'owner@example.com',
+      displayName: 'Sam Smith',
+      businessName: 'Olive Bistro',
+      role: UserRole.restaurantOwner,
+      pendingClaimRestaurantId: 'real-place',
+    );
+    await _open(tester, const RestaurantManageScreen(), owner: waiting);
+    expect(find.text('Claim under review'), findsOneWidget);
+    expect(find.text('Reservations'), findsOneWidget);
+    expect(waiting.managedRestaurantId, practiceRestaurantId);
+
+    await _open(
+      tester,
+      const RestaurantScreen(restaurantId: practiceRestaurantId),
+      owner: waiting,
+    );
+    expect(find.text('Under review · only you see it'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
