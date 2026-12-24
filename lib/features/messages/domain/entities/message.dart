@@ -3,11 +3,13 @@ import 'package:equatable/equatable.dart';
 enum MessageType {
   text,
   image,
-  audio;
+  audio,
+  connect;
 
   static MessageType fromKey(String? key) => switch (key) {
         'image' => MessageType.image,
         'audio' => MessageType.audio,
+        'connect' => MessageType.connect,
         _ => MessageType.text,
       };
 }
@@ -21,6 +23,7 @@ class Message extends Equatable {
     this.imageUrl,
     this.audioUrl,
     this.durationMs,
+    this.connectId,
     this.createdAt,
     this.isDeleted = false,
   });
@@ -32,6 +35,9 @@ class Message extends Equatable {
   final String? imageUrl;
   final String? audioUrl;
   final int? durationMs;
+
+  /// The plan shown by a [MessageType.connect] message.
+  final String? connectId;
   final DateTime? createdAt;
   final bool isDeleted;
 

@@ -9,6 +9,7 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/constants/contact_support.dart';
 import '../../../../core/errors/error_text.dart';
 import '../../../../core/widgets/app_snackbar.dart';
+import '../../../connect/presentation/providers/connect_providers.dart';
 import '../../../feed/presentation/providers/feed_providers.dart';
 import '../../../messages/presentation/providers/chat_providers.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
@@ -155,6 +156,12 @@ abstract final class SafetyActions {
 
     try {
       await container.read(safetyRepositoryProvider).blockUser(uid);
+      try {
+        await container.read(connectRepositoryProvider).partWays(uid);
+      } catch (e) {
+        // The block already hides them; leftover plans can be cancelled later.
+        debugPrint('Shared plans not cleared: $e');
+      }
       container.invalidate(feedControllerProvider(FeedTab.forYou));
       container.invalidate(feedControllerProvider(FeedTab.following));
       container.invalidate(feedControllerProvider(FeedTab.palette));

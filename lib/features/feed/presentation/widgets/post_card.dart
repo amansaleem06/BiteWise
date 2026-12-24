@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../app/router/routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../safety/presentation/providers/safety_providers.dart';
 import '../../domain/entities/post.dart';
 import 'media_carousel.dart';
 
@@ -101,18 +104,26 @@ class PostCard extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      GestureDetector(
-                        onTap: onAuthorTap,
-                        child: Text(
-                          post.publicAuthorName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.sourceSans3(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                            color: theme.colorScheme.onSurface,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: GestureDetector(
+                              onTap: onAuthorTap,
+                              child: Text(
+                                post.publicAuthorName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.sourceSans3(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          if (post.isShared)
+                            Flexible(child: _Companion(post: post)),
+                        ],
                       ),
                       if (post.hasRestaurant && !post.postedAsRestaurant)
                         GestureDetector(
@@ -465,6 +476,37 @@ class PostCard extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "with Mina" after the author's name, hidden for people who are blocked.
+class _Companion extends ConsumerWidget {
+  const _Companion({required this.post});
+
+  final Post post;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final blocked = ref.watch(blockedUserIdsProvider).valueOrNull ?? const {};
+    if (blocked.contains(post.companionId)) return const SizedBox.shrink();
+    final color = Theme.of(context).colorScheme.onSurface;
+    return GestureDetector(
+      onTap: () => context.push(Routes.userPath(post.companionId!)),
+      child: Text.rich(
+        TextSpan(
+          text: ' with ',
+          children: [
+            TextSpan(
+              text: post.companionName ?? '',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GoogleFonts.sourceSans3(fontSize: 15, color: color),
       ),
     );
   }

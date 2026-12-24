@@ -13,6 +13,8 @@ import '../../../../core/constants/cuisines.dart';
 import '../../../../core/utils/locale_currency.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_snackbar.dart';
+import '../../../connect/domain/connect_plan.dart';
+import '../../../connect/presentation/widgets/table_plate.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../restaurants/domain/entities/restaurant_ref.dart';
@@ -27,7 +29,10 @@ import '../widgets/star_rating_input.dart';
 
 /// Compose a post: photos → restaurant → details → publish.
 class CreateScreen extends ConsumerStatefulWidget {
-  const CreateScreen({super.key});
+  const CreateScreen({super.key, this.plan});
+
+  /// Set when sharing the memory of a Connect visit.
+  final ConnectPlan? plan;
 
   @override
   ConsumerState<CreateScreen> createState() => _CreateScreenState();
@@ -53,7 +58,18 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
     _caption.addListener(_scheduleDraftSave);
     _price.addListener(_scheduleDraftSave);
     _tags.addListener(_scheduleDraftSave);
-    _restoreDraft();
+    final plan = widget.plan;
+    if (plan == null) {
+      _restoreDraft();
+    } else {
+      // A shared memory starts clean and leaves the saved draft alone.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(createPostControllerProvider.notifier).setRestaurant(
+              RestaurantRef(id: plan.restaurantId, name: plan.restaurantName),
+            );
+      });
+    }
   }
 
   Future<void> _restoreDraft() async {
@@ -152,6 +168,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
           tags: _parseTags(),
           pageKind: PagePostKind.fromKey(_pageKind),
           expiresAt: _promotionExpiresAt,
+          plan: widget.plan,
         );
     if (!mounted) return;
     if (error != null) {
@@ -165,11 +182,15 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
         _promotionExpiresAt = null;
         _cuisines.clear();
       });
-      await _drafts.clear();
+      if (widget.plan == null) await _drafts.clear();
       if (!mounted) return;
       AppSnackbar.success(
         context,
-        practice ? 'Saved to your practice page' : 'Posted!',
+        practice
+            ? 'Saved to your practice page'
+            : widget.plan != null
+                ? 'Posted! We asked ${widget.plan!.otherName(me!.uid)} about the tag.'
+                : 'Posted!',
       );
       context.go(practice ? Routes.profile : Routes.home);
     }
@@ -201,7 +222,8 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
         });
       }
     }
-    final restaurantLocked = isRestaurantAccount;
+    final plan = widget.plan;
+    final restaurantLocked = isRestaurantAccount || plan != null;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -226,6 +248,14 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
         padding: const EdgeInsets.only(bottom: 40),
         children: [
           const SizedBox(height: AppSpacing.sm),
+          if (plan != null)
+            ListTile(
+              leading: TablePlate(imageUrl: plan.restaurantPhotoUrl, size: 48),
+              title: Text('Your visit with ${plan.otherName(me?.uid ?? '')}'),
+              subtitle: const Text(
+                'Their name shows on the post once they say yes.',
+              ),
+            ),
           if (isRestaurantAccount && !actingAsPage)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -334,8 +364,8 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
               children: [
                 const _SectionLabel('Tag restaurant'),
                 Text(
-                  isRestaurantAccount && !actingAsPage
-                      ? 'Your restaurant is added for you.'
+                  isRestaurantAccount && !actingAsPage || plan != null
+                      ? '${plan == null ? 'Your' : 'The'} restaurant is added for you.'
                       : restaurantLocked
                           ? 'Publishes as ${state.restaurant?.name ?? 'the restaurant page'} — diners see the business, not your personal name.'
                           : state.rating != null

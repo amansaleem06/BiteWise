@@ -118,6 +118,8 @@ export const onPostDeletedFn = onDocumentDeleted(
       recomputeRestaurantStats(data.restaurantId),
     ]);
 
+    await db().doc(`tagRequests/${event.params.postId}`).delete();
+
     // Clean up subcollections (likes + comments) in pages.
     const postRef = db().doc(`posts/${event.params.postId}`);
     for (const sub of ["likes", "comments"]) {

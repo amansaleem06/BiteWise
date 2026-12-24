@@ -87,6 +87,8 @@ class Post extends Equatable {
     this.previewCommentText,
     this.createdAt,
     this.expiresAt,
+    this.companionId,
+    this.companionName,
   });
 
   final String id;
@@ -162,6 +164,12 @@ class Post extends Equatable {
   final DateTime? createdAt;
   final DateTime? expiresAt;
 
+  /// The friend this meal was shared with. Set only after they agreed.
+  final String? companionId;
+  final String? companionName;
+
+  bool get isShared => companionId != null && companionId!.isNotEmpty;
+
   bool get hasRestaurant => restaurantName.trim().isNotEmpty;
 
   bool get hasCommentPreview =>
@@ -212,6 +220,8 @@ class Post extends Equatable {
         previewCommentText: previewCommentText ?? this.previewCommentText,
         createdAt: createdAt,
         expiresAt: expiresAt,
+        companionId: companionId,
+        companionName: companionName,
       );
 
   @override
@@ -231,5 +241,7 @@ class Post extends Equatable {
         previewCommentAuthor,
         previewCommentText,
         expiresAt,
+        companionId,
+        companionName,
       ];
 }

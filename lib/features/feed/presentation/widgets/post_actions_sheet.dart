@@ -5,6 +5,9 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/errors/error_text.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../comments/presentation/providers/comment_providers.dart';
+import '../../../connect/presentation/providers/connect_providers.dart';
+import '../../../connect/presentation/widgets/connect_sheet.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../../restaurants/presentation/providers/restaurant_providers.dart';
 import '../../../safety/domain/repositories/safety_repository.dart';
@@ -107,6 +110,29 @@ class PostActionsSheet extends ConsumerWidget {
               }
             },
           ),
+          if (post.restaurantId.isNotEmpty && ref.watch(canConnectProvider))
+            ListTile(
+              leading: const Icon(Icons.group_add_outlined),
+              title: const Text('Go here with a friend'),
+              onTap: () {
+                Navigator.pop(context);
+                ConnectSheet.show(
+                  pageContext,
+                  restaurantId: post.restaurantId,
+                  restaurantName: post.restaurantName,
+                );
+              },
+            ),
+          if (post.isShared && (isAuthor || me?.uid == post.companionId))
+            ListTile(
+              leading: const Icon(Icons.person_remove_outlined),
+              title: Text(
+                isAuthor
+                    ? 'Remove ${post.companionName ?? 'your friend'} from this post'
+                    : 'Remove me from this post',
+              ),
+              onTap: () => _removeTag(context),
+            ),
           if (ownsTaggedRestaurant) ...[
             if (!post.mentionApproved || post.mentionHidden)
               ListTile(
@@ -193,6 +219,28 @@ class PostActionsSheet extends ConsumerWidget {
     );
   }
 
+  Future<void> _removeTag(BuildContext sheetContext) async {
+    final container = ProviderScope.containerOf(sheetContext, listen: false);
+    Navigator.pop(sheetContext);
+    try {
+      await container.read(connectRepositoryProvider).removeTag(post.id);
+      container.invalidate(postDetailProvider(post.id));
+      for (final uid in [post.authorId, post.companionId!]) {
+        container.invalidate(sameTableProvider(uid));
+      }
+      for (final tab in FeedTab.values) {
+        container.invalidate(feedControllerProvider(tab));
+      }
+      if (pageContext.mounted) {
+        AppSnackbar.success(pageContext, 'Removed from Same Table');
+      }
+    } catch (e) {
+      if (pageContext.mounted) {
+        AppSnackbar.error(pageContext, userMessageFrom(e));
+      }
+    }
+  }
+
   Future<void> _delete(BuildContext sheetContext, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: sheetContext,
@@ -228,6 +276,7 @@ class PostActionsSheet extends ConsumerWidget {
       ref.invalidate(feedControllerProvider(FeedTab.following));
       ref.invalidate(feedControllerProvider(FeedTab.palette));
       ref.invalidate(userPostsProvider(post.authorId));
+      ref.invalidate(sameTableProvider(post.authorId));
       if (post.restaurantId.isNotEmpty) {
         ref.invalidate(restaurantPostsProvider(post.restaurantId));
         ref.invalidate(restaurantControllerProvider(post.restaurantId));

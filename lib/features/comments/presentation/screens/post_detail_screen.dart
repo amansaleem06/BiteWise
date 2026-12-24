@@ -9,6 +9,8 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../connect/presentation/providers/connect_providers.dart';
+import '../../../connect/presentation/widgets/tag_request_card.dart';
 import '../../../feed/presentation/providers/feed_providers.dart';
 import '../../../feed/presentation/widgets/feed_shimmer.dart';
 import '../../../feed/presentation/widgets/post_card.dart';
@@ -72,6 +74,11 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     final commentsController =
         ref.read(commentsControllerProvider(widget.postId).notifier);
     final me = ref.watch(currentUserProvider);
+    final tagRequest = ref
+        .watch(tagRequestsProvider)
+        .valueOrNull
+        ?.where((request) => request.postId == widget.postId)
+        .firstOrNull;
 
     final replyToName = commentsAsync.valueOrNull?.replyToName;
     final isSending = commentsAsync.valueOrNull?.isSending ?? false;
@@ -107,6 +114,16 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   children: [
+                    if (tagRequest != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.sm,
+                          0,
+                          AppSpacing.sm,
+                          AppSpacing.sm,
+                        ),
+                        child: TagRequestCard(request: tagRequest),
+                      ),
                     PostCard(
                       post: post,
                       onLike: () => ref

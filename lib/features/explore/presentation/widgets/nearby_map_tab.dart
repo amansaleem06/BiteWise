@@ -14,6 +14,8 @@ import '../../../../app/router/routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/services/location_service.dart';
+import '../../../connect/presentation/providers/connect_providers.dart';
+import '../../../connect/presentation/widgets/connect_sheet.dart';
 import '../../../restaurants/domain/entities/restaurant.dart';
 import '../../../restaurants/presentation/widgets/claim_status_badge.dart';
 import '../../domain/services/map_clusterer.dart';
@@ -172,8 +174,9 @@ class _NearbyMapTabState extends ConsumerState<NearbyMapTab> {
       _loadFailed = false;
     });
     try {
-      final result =
-          await ref.read(exploreRepositoryProvider).fetchRestaurantsInArea(area);
+      final result = await ref
+          .read(exploreRepositoryProvider)
+          .fetchRestaurantsInArea(area);
       if (!mounted || id != _loadId) return;
       setState(() {
         _loading = false;
@@ -257,9 +260,10 @@ class _NearbyMapTabState extends ConsumerState<NearbyMapTab> {
     final zoom = _camera.zoom.floorToDouble();
     final clusterZoom = MapStage.forZoom(zoom) == stage ? zoom : _camera.zoom;
     final onScreen = visible.expanded(0.3);
-    final clusters = MapClusterer.cluster(_restaurants.values.toList(), clusterZoom)
-        .where((c) => onScreen.contains(c.latitude, c.longitude))
-        .toList();
+    final clusters =
+        MapClusterer.cluster(_restaurants.values.toList(), clusterZoom)
+            .where((c) => onScreen.contains(c.latitude, c.longitude))
+            .toList();
 
     final markers = <Marker>{};
     final missing = <Restaurant>[];
@@ -298,7 +302,8 @@ class _NearbyMapTabState extends ConsumerState<NearbyMapTab> {
   static String _iconKey(Restaurant r, bool selected) =>
       '${r.id}:${r.averageRating?.toStringAsFixed(1)}:$selected';
 
-  Future<void> _addPhoto(Restaurant restaurant, int drawId, double ratio) async {
+  Future<void> _addPhoto(
+      Restaurant restaurant, int drawId, double ratio) async {
     final image = await _photo(restaurant);
     if (!mounted) return;
     final selected = restaurant.id == _selected?.id;
@@ -583,7 +588,7 @@ class _MapNotice extends StatelessWidget {
   }
 }
 
-class _RestaurantPreviewCard extends StatelessWidget {
+class _RestaurantPreviewCard extends ConsumerWidget {
   const _RestaurantPreviewCard({required this.restaurant, this.viewer});
 
   final Restaurant restaurant;
@@ -612,7 +617,7 @@ class _RestaurantPreviewCard extends StatelessWidget {
       : '${(metres / 1000).toStringAsFixed(1)} km';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final rating = restaurant.averageRating;
 
@@ -678,6 +683,16 @@ class _RestaurantPreviewCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (ref.watch(canConnectProvider))
+                IconButton(
+                  tooltip: 'Connect with a friend',
+                  icon: const Icon(Icons.group_add_outlined),
+                  onPressed: () => ConnectSheet.show(
+                    context,
+                    restaurantId: restaurant.id,
+                    restaurantName: restaurant.name,
+                  ),
+                ),
               const Icon(Icons.chevron_right_rounded),
             ],
           ),

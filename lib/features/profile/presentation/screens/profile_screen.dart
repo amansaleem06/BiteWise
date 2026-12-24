@@ -11,6 +11,8 @@ import '../../../../core/widgets/async_error_view.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../restaurants/presentation/providers/restaurant_providers.dart';
 import '../../../restaurants/presentation/widgets/claim_pending_card.dart';
+import '../../../connect/presentation/providers/connect_providers.dart';
+import '../../../connect/presentation/widgets/profile_tabs.dart';
 import '../providers/profile_providers.dart';
 import '../widgets/owned_restaurant_banner.dart';
 import '../widgets/profile_widgets.dart';
@@ -24,6 +26,7 @@ class ProfileScreen extends ConsumerWidget {
     final me = ref.watch(currentUserProvider);
     final uid = me?.uid;
     final theme = Theme.of(context);
+    final canConnect = ref.watch(canConnectProvider);
     final restaurantId = me?.ownedRestaurantId?.isNotEmpty == true
         ? me!.ownedRestaurantId
         : null;
@@ -152,26 +155,31 @@ class ProfileScreen extends ConsumerWidget {
                             ),
                           ),
                           const Divider(height: 1),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Latest',
-                                style: GoogleFonts.fraunces(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 18,
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
+                          if (canConnect)
+                            ProfileTabBar(uid: uid)
+                          else
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Latest',
+                                  style: GoogleFonts.fraunces(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 18,
+                                    color:
+                                        Theme.of(context).colorScheme.onSurface,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ),
                   ],
-                  body: UserPostsGrid(uid: uid),
+                  body: canConnect
+                      ? ProfileTabBody(uid: uid)
+                      : UserPostsGrid(uid: uid),
                 ),
               ),
     );

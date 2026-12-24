@@ -52,6 +52,8 @@ abstract final class PostModel {
       previewCommentText: data['latestCommentText'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       expiresAt: (data['expiresAt'] as Timestamp?)?.toDate(),
+      companionId: data['companionId'] as String?,
+      companionName: data['companionName'] as String?,
     );
   }
 }

@@ -27,6 +27,14 @@ abstract interface class ChatRepository {
     ChatPeer? peer,
   });
 
+  /// Adds a Connect invite card. [text] is what older app versions show.
+  Future<void> sendConnectInvite(
+    String chatId, {
+    required String connectId,
+    required String text,
+    required ChatPeer peer,
+  });
+
   Future<void> deleteMessage(String chatId, String messageId);
 
   /// Updates the viewer's lastReadAt (read receipt + clears unread).

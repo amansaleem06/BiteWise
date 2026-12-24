@@ -37,7 +37,8 @@ class NotificationsScreen extends ConsumerWidget {
             return const AppEmptyState(
               icon: Icons.notifications_none_rounded,
               title: 'No notifications yet',
-              subtitle: 'Likes, comments, and new followers show up here.',
+              subtitle:
+                  'Likes, comments, invites, and new followers show up here.',
             );
           }
           return RefreshIndicator(
@@ -89,9 +90,7 @@ class _NotificationTile extends ConsumerWidget {
     final n = notification;
 
     return ListTile(
-      tileColor: n.read
-          ? null
-          : AppColors.primaryLight.withValues(alpha: 0.25),
+      tileColor: n.read ? null : AppColors.primaryLight.withValues(alpha: 0.25),
       leading: GestureDetector(
         onTap: () => context.push(Routes.userPath(n.actorId)),
         child: CircleAvatar(
@@ -140,6 +139,10 @@ class _NotificationTile extends ConsumerWidget {
           context.push(
             isRestaurant ? Routes.businessReservations : Routes.reservations,
           );
+        } else if (n.type == NotificationType.connect &&
+            n.postId == null &&
+            n.connectId != null) {
+          context.push(Routes.connectPath(n.connectId!));
         } else if (n.postId != null) {
           context.push(Routes.postPath(n.postId!));
         } else {

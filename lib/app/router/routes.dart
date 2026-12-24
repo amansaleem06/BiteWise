@@ -29,6 +29,8 @@ abstract final class Routes {
   static const notifications = '/notifications';
   static const chat = '/chat/:id';
   static String chatPath(String id) => '/chat/$id';
+  static const connect = '/connect/:id';
+  static String connectPath(String id) => '/connect/$id';
   static const reservations = '/reservations';
   static const saved = '/saved';
   static const businessSetup = '/business/setup';

@@ -6,6 +6,8 @@ rules_version = '2';
 // - users/{uid}/{bookmarks,reposts,following,followers,tokens,aiPlans,
 //   private,notifications,blocked,blockedBy}: per-user state with explicit rules.
 // - posts, stories, restaurants, chats: signed-in product content.
+// - connects/{fromId_toId_restaurantId}: a plan to eat together; the two only.
+// - tagRequests/{postId}: asks the friend before a post names them; the two only.
 // - reports, moderationAudit: reporter writes; moderators read/resolve.
 // Cloud Functions use the Admin SDK and maintain counters/public projections.
 service cloud.firestore {
@@ -362,7 +364,13 @@ service cloud.firestore {
         && canParticipate() && canInteract(uid)
         && request.resource.data.actorId == request.auth.uid
         && request.resource.data.actorId != uid
-        && request.resource.data.type in ['like', 'comment', 'follow', 'repost']
+        && (request.resource.data.type in ['like', 'comment', 'follow', 'repost']
+          || (request.resource.data.type == 'connect'
+            && request.resource.data.text is string
+            && request.resource.data.text.size() <= 200
+            && request.resource.data.connectId is string
+            && connectData(request.resource.data.connectId).members
+              .hasAll([request.auth.uid, uid])))
         && request.resource.data.read == false
         && request.resource.data.actorName is string;
       allow update: if isSelf(uid)
@@ -396,11 +404,188 @@ service cloud.firestore {
             .get('claimed', false) == true;
     }
 
+    // ---------- Connect ----------
+    function connectData(connectId) {
+      return get(/databases/$(database)/documents/connects/$(connectId)).data;
+    }
+
+    function publicData(uid) {
+      return get(/databases/$(database)/documents/publicProfiles/$(uid)).data;
+    }
+
+    function acceptsConnects(uid) {
+      return !exists(/databases/$(database)/documents/users/$(uid)/private/connect)
+        || get(/databases/$(database)/documents/users/$(uid)/private/connect)
+            .data.get('invites', 'friends') != 'none';
+    }
+
+    // Names, place and photo must match the real ones, so an invite cannot
+    // pretend to come from someone else or point somewhere else.
+    function isValidInvite(connectId, data) {
+      let place = get(/databases/$(database)/documents/restaurants/$(data.restaurantId)).data;
+      return data.keys().hasOnly([
+          'members', 'fromId', 'toId', 'fromName', 'toName', 'restaurantId',
+          'restaurantName', 'restaurantPhotoUrl', 'proposedAt', 'note',
+          'status', 'awaitingId', 'createdAt', 'updatedAt'
+        ])
+        && data.fromId == request.auth.uid
+        && data.toId is string && data.toId != data.fromId
+        && data.members == [data.fromId, data.toId]
+        && connectId == data.fromId + '_' + data.toId + '_' + data.restaurantId
+        && data.fromName == publicData(data.fromId).displayName
+        && data.toName == publicData(data.toId).displayName
+        && data.restaurantName == place.name
+        && (data.restaurantPhotoUrl == null
+          || data.restaurantPhotoUrl == place.get('coverUrl', null)
+          || data.restaurantPhotoUrl == place.get('logoUrl', null))
+        && data.note is string && data.note.size() <= 200
+        && data.status == 'pending' && data.awaitingId == data.toId
+        && isUpcomingTime(data.proposedAt)
+        && data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    function isUpcomingTime(time) {
+      return time is timestamp && time > request.time
+        && time < request.time + duration.value(91, 'd');
+    }
+
+    // Personal accounts only, and only when both people follow each other.
+    function canInvite(uid) {
+      return canParticipate()
+        && userRole() != 'restaurantOwner'
+        && publicData(uid).get('role', 'user') != 'restaurantOwner'
+        && areMutualFollowers(uid) && canInteract(uid) && acceptsConnects(uid);
+    }
+
+    match /connects/{connectId} {
+      function otherId() {
+        return resource.data.fromId == request.auth.uid
+          ? resource.data.toId : resource.data.fromId;
+      }
+
+      function changesOnly(fields) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields)
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      allow read: if isSignedIn() && request.auth.uid in resource.data.members;
+
+      allow create: if isValidInvite(connectId, request.resource.data)
+        && canInvite(request.resource.data.toId);
+
+      allow update: if isSignedIn() && request.auth.uid in resource.data.members && (
+        // Ask again once the old plan is over; a week after a no.
+        (isValidInvite(connectId, request.resource.data)
+          && canInvite(request.resource.data.toId)
+          && (resource.data.status in ['cancelled', 'completed']
+            || (resource.data.status == 'declined'
+              && resource.data.updatedAt < request.time - duration.value(7, 'd'))
+            || (resource.data.status in ['pending', 'accepted']
+              && resource.data.proposedAt < request.time)))
+        // The person being asked says yes, no, or suggests another time.
+        || (resource.data.status == 'pending'
+          && resource.data.awaitingId == request.auth.uid
+          && canParticipate() && canInteract(otherId())
+          && ((changesOnly(['status', 'updatedAt'])
+              && (request.resource.data.status == 'declined'
+                || (request.resource.data.status == 'accepted'
+                  && resource.data.proposedAt > request.time)))
+            || (changesOnly(['proposedAt', 'awaitingId', 'updatedAt'])
+              && request.resource.data.awaitingId == otherId()
+              && isUpcomingTime(request.resource.data.proposedAt))))
+        // Either person can call it off, even after a block.
+        || (changesOnly(['status', 'updatedAt'])
+          && resource.data.status in ['pending', 'accepted']
+          && request.resource.data.status == 'cancelled')
+        // Sharing the memory finishes the plan.
+        || (changesOnly(['status', 'updatedAt'])
+          && resource.data.status == 'accepted'
+          && resource.data.proposedAt <= request.time
+          && request.resource.data.status == 'completed')
+      );
+      allow delete: if false;
+    }
+
+    // The author asks; the friend's name reaches the public post only after yes.
+    match /tagRequests/{postId} {
+      function plan() {
+        return connectData(request.resource.data.connectId);
+      }
+
+      allow read: if isSignedIn()
+        && (request.auth.uid == resource.data.companionId
+          || request.auth.uid == resource.data.authorId);
+      allow create: if canParticipate()
+        && request.resource.data.keys().hasOnly([
+          'authorId', 'authorName', 'companionId', 'connectId',
+          'restaurantName', 'mediaUrl', 'status', 'createdAt'
+        ])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.companionId != request.auth.uid
+        && canInteract(request.resource.data.companionId)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && plan().members.hasAll([request.auth.uid, request.resource.data.companionId])
+        && plan().status == 'accepted'
+        && plan().proposedAt <= request.time
+        && request.resource.data.authorName
+          == (plan().fromId == request.auth.uid ? plan().fromName : plan().toName)
+        && request.resource.data.restaurantName == plan().restaurantName
+        && getAfter(/databases/$(database)/documents/connects/$(request.resource.data.connectId))
+            .data.status == 'completed'
+        && getAfter(/databases/$(database)/documents/posts/$(postId)).data.authorId
+          == request.auth.uid
+        && getAfter(/databases/$(database)/documents/posts/$(postId)).data.restaurantId
+          == plan().restaurantId
+        && getAfter(/databases/$(database)/documents/posts/$(postId)).data.media[0].url
+          == request.resource.data.mediaUrl;
+      allow update: if isSignedIn()
+        && request.auth.uid == resource.data.companionId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && ((resource.data.status == 'pending'
+            && request.resource.data.status in ['approved', 'declined'])
+          || (resource.data.status == 'approved'
+            && request.resource.data.status == 'removed'));
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.authorId;
+    }
+
     // ---------- Posts ----------
     match /posts/{postId} {
+      function companionFields() {
+        return ['companionId', 'companionName', 'tableMembers'];
+      }
+
+      function changesCompanionOnly() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(companionFields());
+      }
+
       allow read: if isSignedIn();
 
+      // The friend agrees to be named on a post from a shared visit.
+      allow update: if canParticipate() && changesCompanionOnly()
+        && !resource.data.keys().hasAny(companionFields())
+        && !resource.data.get('moderationHidden', false)
+        && canInteract(resource.data.authorId)
+        && request.resource.data.companionId == request.auth.uid
+        && request.resource.data.companionName == publicData(request.auth.uid).displayName
+        && request.resource.data.tableMembers
+          == [resource.data.authorId, request.auth.uid]
+        && getAfter(/databases/$(database)/documents/tagRequests/$(postId)).data.companionId
+          == request.auth.uid
+        // Only while still being asked, so a name taken off stays off.
+        && get(/databases/$(database)/documents/tagRequests/$(postId)).data.status
+          == 'pending'
+        && getAfter(/databases/$(database)/documents/tagRequests/$(postId)).data.status
+          == 'approved';
+
+      // Either person can take the name off at any time.
+      allow update: if isSignedIn() && changesCompanionOnly()
+        && request.auth.uid in [resource.data.authorId, resource.data.get('companionId', '')]
+        && !request.resource.data.keys().hasAny(companionFields());
+
       allow create: if canParticipate()
+        && !request.resource.data.keys().hasAny(companionFields())
         && !request.resource.data.get('moderationHidden', false)
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.restaurantId is string
@@ -434,6 +619,8 @@ service cloud.firestore {
         && !resource.data.get('moderationHidden', false)
         && request.resource.data.get('moderationHidden', false) == resource.data.get('moderationHidden', false) && (
         (request.auth.uid == resource.data.authorId
+          && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(companionFields())
           && request.resource.data.authorId == resource.data.authorId
           && request.resource.data.get('rating', null) == resource.data.get('rating', null)
           && request.resource.data.get('restaurantId', '') == resource.data.get('restaurantId', '')
@@ -677,6 +864,13 @@ service cloud.firestore {
               && request.resource.data.durationMs is int
               && request.resource.data.durationMs > 0
               && request.resource.data.durationMs <= 180000)
+            ||
+            (request.resource.data.type == 'connect'
+              && request.resource.data.text is string
+              && request.resource.data.text.size() <= 300
+              && request.resource.data.connectId is string
+              && connectData(request.resource.data.connectId).members
+                .hasAll(parentChatAfterSend().participants))
           );
 
         // Only the sender can replace their message with a deletion placeholder.

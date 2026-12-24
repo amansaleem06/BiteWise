@@ -165,12 +165,33 @@ class FirestoreUserRepository implements UserRepository {
     String uid, {
     Object? cursor,
     int limit = _pageSize,
+  }) =>
+      _fetchPosts(
+        _firestore.collection('posts').where('authorId', isEqualTo: uid),
+        cursor: cursor,
+        limit: limit,
+      );
+
+  @override
+  Future<FeedPage> fetchSharedPosts(
+    String uid, {
+    Object? cursor,
+    int limit = _pageSize,
+  }) =>
+      _fetchPosts(
+        _firestore
+            .collection('posts')
+            .where('tableMembers', arrayContains: uid),
+        cursor: cursor,
+        limit: limit,
+      );
+
+  Future<FeedPage> _fetchPosts(
+    Query<Map<String, dynamic>> source, {
+    required Object? cursor,
+    required int limit,
   }) async {
-    Query<Map<String, dynamic>> query = _firestore
-        .collection('posts')
-        .where('authorId', isEqualTo: uid)
-        .orderBy('createdAt', descending: true)
-        .limit(limit);
+    var query = source.orderBy('createdAt', descending: true).limit(limit);
     if (cursor is DocumentSnapshot) query = query.startAfterDocument(cursor);
 
     final snap = await query.get();
@@ -281,6 +302,33 @@ class FirestoreUserRepository implements UserRepository {
     } catch (_) {
       return const [];
     }
+  }
+
+  @override
+  Future<ConnectFriends> fetchConnectFriends() async {
+    final me = _users.doc(_uid);
+    final edges = await Future.wait([
+      me.collection('following').limit(300).get(),
+      me.collection('followers').limit(300).get(),
+    ]);
+    final [following, followers] = [
+      for (final snap in edges) {for (final doc in snap.docs) doc.id},
+    ];
+    final users = await Future.wait([
+      _hydrateUsers(following.intersection(followers).take(100)),
+      _hydrateUsers(followers.difference(following).take(10)),
+    ]);
+    // Connect is between personal accounts.
+    final [friends, others] = [
+      for (final list in users)
+        list.where((user) => !user.isBusiness).toList()
+          ..sort(
+            (a, b) => a.displayName
+                .toLowerCase()
+                .compareTo(b.displayName.toLowerCase()),
+          ),
+    ];
+    return (friends: friends, followers: others);
   }
 
   Future<List<AppUser>> _usersFromEdge(

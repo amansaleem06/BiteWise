@@ -189,6 +189,21 @@ class FirestoreChatRepository implements ChatRepository {
     );
   }
 
+  @override
+  Future<void> sendConnectInvite(
+    String chatId, {
+    required String connectId,
+    required String text,
+    required ChatPeer peer,
+  }) =>
+      _send(
+        chatId,
+        type: MessageType.connect,
+        text: text,
+        connectId: connectId,
+        peer: peer,
+      );
+
   Future<void> _send(
     String chatId, {
     required MessageType type,
@@ -196,6 +211,7 @@ class FirestoreChatRepository implements ChatRepository {
     String? imageUrl,
     String? audioUrl,
     int? durationMs,
+    String? connectId,
     ChatPeer? peer,
   }) async {
     final user = _user;
@@ -220,6 +236,7 @@ class FirestoreChatRepository implements ChatRepository {
     final preview = switch (type) {
       MessageType.image => 'Photo',
       MessageType.audio => 'Voice note',
+      MessageType.connect => 'Connect invite',
       MessageType.text => text,
     };
     final batch = _firestore.batch()
@@ -230,6 +247,7 @@ class FirestoreChatRepository implements ChatRepository {
         'imageUrl': imageUrl,
         'audioUrl': audioUrl,
         'durationMs': durationMs,
+        if (connectId != null) 'connectId': connectId,
         'createdAt': FieldValue.serverTimestamp(),
       })
       ..set(
@@ -346,6 +364,7 @@ class FirestoreChatRepository implements ChatRepository {
       imageUrl: data['imageUrl'] as String?,
       audioUrl: data['audioUrl'] as String?,
       durationMs: (data['durationMs'] as num?)?.toInt(),
+      connectId: data['connectId'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       isDeleted: data['deleted'] == true,
     );

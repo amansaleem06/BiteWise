@@ -12,6 +12,7 @@ import '../../../../core/widgets/app_confirm_dialog.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../auth/domain/entities/app_user.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../connect/presentation/providers/connect_providers.dart';
 import '../providers/profile_providers.dart';
 
 /// Account & legal settings — includes App Store–required account deletion.
@@ -72,6 +73,26 @@ class SettingsScreen extends ConsumerWidget {
             ),
             onTap: () => _pickMessagePrivacy(context, ref),
           ),
+          if (ref.watch(canConnectProvider))
+            SwitchListTile(
+              secondary: const Icon(Icons.group_add_outlined),
+              title: const Text('Connect invites'),
+              subtitle: const Text(
+                'People you follow who follow you back can invite you',
+              ),
+              value: ref.watch(connectInvitesOpenProvider).valueOrNull ?? true,
+              onChanged: (open) async {
+                try {
+                  await ref
+                      .read(connectRepositoryProvider)
+                      .setInvitesOpen(open);
+                } catch (e) {
+                  if (context.mounted) {
+                    AppSnackbar.error(context, userMessageFrom(e));
+                  }
+                }
+              },
+            ),
           ListTile(
             leading: authState.isLoading
                 ? const SizedBox(
@@ -252,12 +273,16 @@ class SettingsScreen extends ConsumerWidget {
               (value) => !personal || value != MessagePrivacy.followers,
             ))
               ListTile(
-                title: Text(personal && privacy == MessagePrivacy.everyone
-                    ? 'Mutual followers'
-                    : privacy.label,),
-                subtitle: Text(personal && privacy == MessagePrivacy.everyone
-                    ? 'You can message each other once you follow each other.'
-                    : privacy.subtitle,),
+                title: Text(
+                  personal && privacy == MessagePrivacy.everyone
+                      ? 'Mutual followers'
+                      : privacy.label,
+                ),
+                subtitle: Text(
+                  personal && privacy == MessagePrivacy.everyone
+                      ? 'You can message each other once you follow each other.'
+                      : privacy.subtitle,
+                ),
                 trailing: privacy == current
                     ? Icon(
                         Icons.check_rounded,

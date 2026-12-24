@@ -108,6 +108,17 @@ export const onUserProfileUpdated = onDocumentWritten(
         updates,
       );
 
+      if (nameChanged) {
+        const tagged = await db()
+          .collection("posts")
+          .where("companionId", "==", event.params.uid)
+          .limit(MAX_POSTS_TO_SYNC)
+          .get();
+        await updateDocuments(tagged.docs, {
+          companionName: after.displayName ?? "",
+        });
+      }
+
       const stories = await db()
         .collection("stories")
         .where("authorId", "==", event.params.uid)

@@ -83,6 +83,7 @@ class FirestoreNotificationRepository {
       postId: data['postId'] as String?,
       postMediaUrl: data['postMediaUrl'] as String?,
       text: data['text'] as String?,
+      connectId: data['connectId'] as String?,
       read: (data['read'] as bool?) ?? false,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );

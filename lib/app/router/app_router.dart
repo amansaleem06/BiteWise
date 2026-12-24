@@ -10,6 +10,8 @@ import '../../features/auth/presentation/screens/sign_up_screen.dart';
 import '../../features/auth/presentation/screens/verify_email_screen.dart';
 import '../../features/auth/presentation/screens/welcome_screen.dart';
 import '../../features/comments/presentation/screens/post_detail_screen.dart';
+import '../../features/connect/domain/connect_plan.dart';
+import '../../features/connect/presentation/screens/connect_plan_screen.dart';
 import '../../features/create/presentation/screens/create_screen.dart';
 import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/explore/presentation/screens/search_screen.dart';
@@ -201,6 +203,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: Routes.connect,
+        builder: (_, state) =>
+            ConnectPlanScreen(connectId: state.pathParameters['id']!),
+      ),
+      GoRoute(
         path: Routes.reservations,
         builder: (_, __) => const MyReservationsScreen(),
       ),
@@ -254,7 +261,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: Routes.create,
-        builder: (_, __) => const CreateScreen(),
+        builder: (_, state) => CreateScreen(
+          plan: state.extra is ConnectPlan ? state.extra! as ConnectPlan : null,
+        ),
       ),
       StatefulShellRoute(
         navigatorContainerBuilder: (_, navigationShell, children) =>

@@ -36,6 +36,8 @@ export {
   onReservationRequested,
 } from "./reservations";
 
+export { sendConnectFollowUps } from "./connect";
+
 export { onAuthUserDeleted } from "./account_deletion";
 
 export { onClaimRequestApproved } from "./claims";

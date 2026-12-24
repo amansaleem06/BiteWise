@@ -14,7 +14,8 @@ export const onChatMessagePush = onDocumentCreated(
   "chats/{chatId}/messages/{messageId}",
   async (event) => {
     const message = event.data?.data();
-    if (!message?.senderId) return;
+    // A Connect invite already sends its own notification.
+    if (!message?.senderId || message.type === "connect") return;
 
     const chatSnap = await db().doc(`chats/${event.params.chatId}`).get();
     const chat = chatSnap.data();

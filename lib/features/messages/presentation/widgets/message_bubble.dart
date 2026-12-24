@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../connect/presentation/widgets/connect_plan_card.dart';
 import '../../domain/entities/message.dart';
 
 class MessageBubble extends StatelessWidget {
@@ -33,14 +34,17 @@ class MessageBubble extends StatelessWidget {
       bottomRight: Radius.circular(isMine ? AppRadius.xs : AppRadius.lg),
     );
 
+    // The invite card needs more room for its buttons.
+    final inset = message.type == MessageType.connect ? AppSpacing.xl : 64.0;
+
     return Column(
       crossAxisAlignment:
           isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         Container(
           margin: EdgeInsets.only(
-            left: isMine ? 64 : AppSpacing.md,
-            right: isMine ? AppSpacing.md : 64,
+            left: isMine ? inset : AppSpacing.md,
+            right: isMine ? AppSpacing.md : inset,
             top: AppSpacing.xxs,
             bottom: AppSpacing.xxs,
           ),
@@ -68,6 +72,10 @@ class MessageBubble extends StatelessWidget {
                 durationMs: message.durationMs ?? 0,
                 isMine: isMine,
                 radius: radius,
+              ),
+            MessageType.connect => ConnectChatCard(
+                connectId: message.connectId ?? '',
+                fallback: message.text ?? '',
               ),
             MessageType.text => Container(
                 padding: const EdgeInsets.symmetric(
@@ -197,9 +205,8 @@ class _VoiceNoteBubbleState extends State<_VoiceNoteBubble> {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: widget.radius,
-        border: widget.isMine
-            ? null
-            : Border.all(color: theme.colorScheme.outline),
+        border:
+            widget.isMine ? null : Border.all(color: theme.colorScheme.outline),
       ),
       child: Row(
         children: [

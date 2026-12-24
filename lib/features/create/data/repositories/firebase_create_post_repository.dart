@@ -1,12 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/errors/app_exception.dart';
 import '../../../../core/services/media_upload_service.dart';
 import '../../../../core/services/places_search_service.dart';
 import '../../../../core/services/restaurant_page_voice.dart';
+import '../../../../core/services/social_notification_writer.dart';
 import '../../../../core/utils/locale_currency.dart';
+import '../../../connect/domain/connect_plan.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../restaurants/domain/entities/restaurant_ref.dart';
 import '../../domain/repositories/create_post_repository.dart';
@@ -16,13 +19,16 @@ class FirebaseCreatePostRepository implements CreatePostRepository {
     FirebaseFirestore? firestore,
     fb.FirebaseAuth? auth,
     MediaUploadService? uploadService,
+    SocialNotificationWriter? notifications,
   })  : _firestore = firestore ?? FirebaseFirestore.instance,
         _auth = auth ?? fb.FirebaseAuth.instance,
-        _uploads = uploadService ?? MediaUploadService();
+        _uploads = uploadService ?? MediaUploadService(),
+        _notifications = notifications ?? SocialNotificationWriter();
 
   final FirebaseFirestore _firestore;
   final fb.FirebaseAuth _auth;
   final MediaUploadService _uploads;
+  final SocialNotificationWriter _notifications;
 
   fb.User get _user {
     final user = _auth.currentUser;
@@ -147,6 +153,7 @@ class FirebaseCreatePostRepository implements CreatePostRepository {
     bool asRestaurantPage = false,
     PagePostKind pageKind = PagePostKind.plate,
     DateTime? expiresAt,
+    ConnectPlan? plan,
     void Function(double progress)? onProgress,
   }) async {
     final user = _user;
@@ -190,48 +197,88 @@ class FirebaseCreatePostRepository implements CreatePostRepository {
 
     final taggedId = page?.id ?? restaurant?.id ?? '';
     final taggedName = page?.name ?? restaurant?.name ?? '';
-    await _firestore.collection('posts').add({
-      'authorId': user.uid,
-      'authorName': postingAsPage
-          ? (page?.name.isNotEmpty == true
-              ? page!.name
-              : (taggedName.isNotEmpty ? taggedName : user.displayName ?? ''))
-          : (user.displayName ?? ''),
-      'authorPhotoUrl': postingAsPage ? page?.logoUrl : user.photoURL,
-      'restaurantId': taggedId,
-      'restaurantName': taggedName,
-      if (postingAsPage && taggedId.isNotEmpty) 'asRestaurantId': taggedId,
-      if (postingAsPage) 'pageKind': pageKind.key,
-      if (postingAsPage && pageKind == PagePostKind.promo && expiresAt != null)
-        'expiresAt': Timestamp.fromDate(expiresAt.add(const Duration(days: 1))),
-      if (!postingAsPage && taggedId.isNotEmpty) ...{
-        'mentionApproved': false,
-        'mentionHidden': false,
-      },
-      'dishId': null,
-      'dishName': (dishName?.trim().isEmpty ?? true) ? null : dishName!.trim(),
-      'caption': caption.trim(),
-      'media': [
-        for (final m in uploaded)
-          {
-            'url': m.url,
-            'type': 'image',
-            'aspectRatio': m.aspectRatio,
-          },
-      ],
-      'rating': rating,
-      'price': price,
-      'currencyCode': (currencyCode != null && currencyCode.trim().isNotEmpty)
-          ? currencyCode.trim().toUpperCase()
-          : LocaleCurrency.code,
-      'tags': tags,
-      'likeCount': 0,
-      'commentCount': 0,
-      'shareCount': 0,
-      'trendingScore': 0,
-      'restaurantVerified': postingAsPage,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    final post = _firestore.collection('posts').doc();
+    final batch = _firestore.batch()
+      ..set(post, {
+        'authorId': user.uid,
+        'authorName': postingAsPage
+            ? (page?.name.isNotEmpty == true
+                ? page!.name
+                : (taggedName.isNotEmpty ? taggedName : user.displayName ?? ''))
+            : (user.displayName ?? ''),
+        'authorPhotoUrl': postingAsPage ? page?.logoUrl : user.photoURL,
+        'restaurantId': taggedId,
+        'restaurantName': taggedName,
+        if (postingAsPage && taggedId.isNotEmpty) 'asRestaurantId': taggedId,
+        if (postingAsPage) 'pageKind': pageKind.key,
+        if (postingAsPage &&
+            pageKind == PagePostKind.promo &&
+            expiresAt != null)
+          'expiresAt':
+              Timestamp.fromDate(expiresAt.add(const Duration(days: 1))),
+        if (!postingAsPage && taggedId.isNotEmpty) ...{
+          'mentionApproved': false,
+          'mentionHidden': false,
+        },
+        'dishId': null,
+        'dishName':
+            (dishName?.trim().isEmpty ?? true) ? null : dishName!.trim(),
+        'caption': caption.trim(),
+        'media': [
+          for (final m in uploaded)
+            {
+              'url': m.url,
+              'type': 'image',
+              'aspectRatio': m.aspectRatio,
+            },
+        ],
+        'rating': rating,
+        'price': price,
+        'currencyCode': (currencyCode != null && currencyCode.trim().isNotEmpty)
+            ? currencyCode.trim().toUpperCase()
+            : LocaleCurrency.code,
+        'tags': tags,
+        'likeCount': 0,
+        'commentCount': 0,
+        'shareCount': 0,
+        'trendingScore': 0,
+        'restaurantVerified': postingAsPage,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    if (plan != null) {
+      final me = user.uid;
+      batch
+        ..set(_firestore.collection('tagRequests').doc(post.id), {
+          'authorId': me,
+          'authorName': me == plan.fromId ? plan.fromName : plan.toName,
+          'companionId': plan.otherId(me),
+          'connectId': plan.id,
+          'restaurantName': plan.restaurantName,
+          'mediaUrl': uploaded.first.url,
+          'status': 'pending',
+          'createdAt': FieldValue.serverTimestamp(),
+        })
+        ..update(_firestore.collection('connects').doc(plan.id), {
+          'status': ConnectStatus.completed.name,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+    }
+    await batch.commit();
+    if (plan != null) {
+      try {
+        await _notifications.notify(
+          recipientUid: plan.otherId(user.uid),
+          type: 'connect',
+          connectId: plan.id,
+          postId: post.id,
+          postMediaUrl: uploaded.first.url,
+          text: 'wants to tag you at ${plan.restaurantName}',
+        );
+      } catch (e) {
+        // The post is up and the request also waits on Same Table.
+        debugPrint('Tag alert not sent: $e');
+      }
+    }
     // The server updates the restaurant's post and rating totals.
   }
 }

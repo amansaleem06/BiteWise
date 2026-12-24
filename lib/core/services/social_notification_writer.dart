@@ -18,15 +18,20 @@ class SocialNotificationWriter {
 
   Future<void> notify({
     required String recipientUid,
-    required String type, // like | comment | follow
+    required String type, // like | comment | follow | connect
     String? postId,
     String? postMediaUrl,
     String? text,
+    String? connectId,
   }) async {
     final me = _auth.currentUser;
     if (me == null || me.uid == recipientUid) return;
 
-    await _firestore.collection('users').doc(recipientUid).collection('notifications').add({
+    await _firestore
+        .collection('users')
+        .doc(recipientUid)
+        .collection('notifications')
+        .add({
       'type': type,
       'actorId': me.uid,
       'actorName': me.displayName ?? 'Someone',
@@ -34,6 +39,7 @@ class SocialNotificationWriter {
       'postId': postId,
       'postMediaUrl': postMediaUrl,
       'text': text,
+      if (connectId != null) 'connectId': connectId,
       'read': false,
       'createdAt': FieldValue.serverTimestamp(),
     });

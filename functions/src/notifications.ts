@@ -116,7 +116,9 @@ export const onNotificationPush = onDocumentCreated(
         ? `${n.actorName} liked your post`
         : n.type === "comment"
           ? `${n.actorName} commented: ${n.text ?? ""}`
-          : `${n.actorName} started following you`;
+          : n.type === "connect" || n.type === "reservation"
+            ? `${n.actorName} ${n.text ?? ""}`.trim()
+            : `${n.actorName} started following you`;
 
     const response = await getMessaging().sendEachForMulticast({
       tokens,
@@ -125,6 +127,7 @@ export const onNotificationPush = onDocumentCreated(
         type: String(n.type),
         postId: String(n.postId ?? ""),
         actorId: String(n.actorId ?? ""),
+        connectId: String(n.connectId ?? ""),
       },
       android: { notification: { channelId: "bitewise_default" } },
       apns: { payload: { aps: { sound: "default" } } },

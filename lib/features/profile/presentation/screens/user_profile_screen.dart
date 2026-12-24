@@ -8,6 +8,7 @@ import '../../../../core/errors/error_text.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../../core/widgets/async_error_view.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../connect/presentation/widgets/profile_tabs.dart';
 import '../../../messages/domain/entities/chat.dart';
 import '../../../messages/presentation/providers/chat_providers.dart';
 import '../../../safety/domain/repositories/safety_repository.dart';
@@ -204,7 +205,12 @@ class UserProfileScreen extends ConsumerWidget {
                   if (!isSelf && !isBlocked)
                     TasteMatchCard(uid: uid, name: profile.user.displayName),
                   const Divider(height: 1),
-                  Expanded(child: UserPostsGrid(uid: uid)),
+                  if (!profile.user.isBusiness) ProfileTabBar(uid: uid),
+                  Expanded(
+                    child: profile.user.isBusiness
+                        ? UserPostsGrid(uid: uid)
+                        : ProfileTabBody(uid: uid),
+                  ),
                 ],
               ),
             ),

@@ -1,5 +1,6 @@
 import 'package:image_picker/image_picker.dart';
 
+import '../../../connect/domain/connect_plan.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../restaurants/domain/entities/restaurant_ref.dart';
 import '../../../../core/services/places_search_service.dart';
@@ -17,6 +18,9 @@ abstract interface class CreatePostRepository {
   Future<RestaurantRef> upsertRestaurantFromPlace(PlaceSuggestion place);
 
   /// Uploads media then writes the post document.
+  ///
+  /// With a [plan], the friend from that plan is asked before the post names
+  /// them, and the plan is marked as shared.
   Future<void> publishPost({
     required List<XFile> images,
     RestaurantRef? restaurant,
@@ -29,6 +33,7 @@ abstract interface class CreatePostRepository {
     bool asRestaurantPage = false,
     PagePostKind pageKind = PagePostKind.plate,
     DateTime? expiresAt,
+    ConnectPlan? plan,
     void Function(double progress)? onProgress,
   });
 }

@@ -42,6 +42,9 @@ async function main() {
     },
     'chats/gone_stays/messages/1': { senderId: 'gone', text: 'secret' },
     'chats/gone_stays/messages/2': { senderId: 'stays', text: 'mine' },
+    'connects/gone_stays_cafe': { members: ['gone', 'stays'], fromId: 'gone', toId: 'stays' },
+    'tagRequests/tagged': { authorId: 'stays', companionId: 'gone' },
+    'posts/tagged': { authorId: 'stays', caption: 'us', companionId: 'gone', companionName: 'Gone', tableMembers: ['stays', 'gone'] },
     'reservations/active': { userId: 'gone', userName: 'Gone', note: 'allergy', status: 'confirmed' },
     'reservations/past': { userId: 'gone', userName: 'Gone', note: null, status: 'completed' },
   };
@@ -53,7 +56,7 @@ async function main() {
     'users/gone', 'users/gone/private/nutrition', 'users/gone/aiPlans/plan',
     'users/gone/tokens/t', 'publicProfiles/gone', 'posts/other/comments/a',
     'stories/theirs', 'stories/theirs/comments/c', 'stories/other/comments/d',
-    'chats/gone_stays/messages/1',
+    'chats/gone_stays/messages/1', 'connects/gone_stays_cafe', 'tagRequests/tagged',
   ]) assert.equal(await exists(path), false, `${path} should be deleted`);
   for (const path of [
     'users/stays/private/nutrition', 'posts/theirs', 'posts/other/comments/b',
@@ -66,6 +69,7 @@ async function main() {
   assert.equal(post.caption, '');
   assert.equal((await get('posts/other')).latestCommentText, undefined);
   assert.equal((await get('stories/other')).commentCount, 0);
+  assert.deepEqual(await get('posts/tagged'), { authorId: 'stays', caption: 'us' });
   const chat = await get('chats/gone_stays');
   assert.equal(chat.participantInfo.gone.name, 'Deleted user');
   assert.equal(chat.participantInfo.stays.name, 'Stays');

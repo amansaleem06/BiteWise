@@ -7,6 +7,7 @@ import '../../../../core/errors/app_exception.dart';
 import '../../../../core/services/food_vision_service.dart';
 import '../../../../core/services/places_search_service.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../connect/domain/connect_plan.dart';
 import '../../../explore/presentation/providers/explore_providers.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../feed/presentation/providers/feed_providers.dart';
@@ -161,6 +162,7 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
     required List<String> tags,
     PagePostKind pageKind = PagePostKind.plate,
     DateTime? expiresAt,
+    ConnectPlan? plan,
   }) async {
     if (!state.canSubmit) {
       return state.submitBlockedReason ?? 'Add at least one photo to publish.';
@@ -174,7 +176,11 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
     // Fail-open on outages; only a confident "not food" blocks the post.
     final foodCheck =
         await ref.read(foodVisionServiceProvider).checkPostImages(state.images);
-    if (!foodCheck.allFood) {
+    // A shared memory may include the two of you, as long as food is there too.
+    final foodMissing = plan == null
+        ? !foodCheck.allFood
+        : foodCheck.failedIndexes.length >= state.images.length;
+    if (foodMissing) {
       state = state.copyWith(isSubmitting: false);
       final which = foodCheck.failedIndexes.length == 1
           ? 'Photo ${foodCheck.failedIndexes.first + 1}'
@@ -212,6 +218,7 @@ class CreatePostController extends AutoDisposeNotifier<CreatePostState> {
             asRestaurantPage: actingAsPage,
             pageKind: pageKind,
             expiresAt: expiresAt,
+            plan: plan,
             onProgress: (p) => state = state.copyWith(progress: p),
           );
       ref.invalidate(feedControllerProvider(FeedTab.forYou));

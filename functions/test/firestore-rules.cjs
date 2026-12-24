@@ -9,7 +9,7 @@ const token = uid => [Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).t
     aud: 'demo-tastewise-tests', iss: 'https://securetoken.google.com/demo-tastewise-tests',
     iat: Math.floor(Date.now()/1000), exp: Math.floor(Date.now()/1000)+3600,
     firebase: { sign_in_provider: 'password', identities: {} } })).toString('base64url'), ''].join('.');
-const encode = v => v === null ? {nullValue:null} : typeof v === 'boolean' ? {booleanValue:v} :
+const encode = v => v === null ? {nullValue:null} : v instanceof Date ? {timestampValue:v.toISOString()} : typeof v === 'boolean' ? {booleanValue:v} :
   typeof v === 'number' ? {integerValue:String(v)} : typeof v === 'string' ? {stringValue:v} :
   Array.isArray(v) ? {arrayValue:{values:v.map(encode)}} : {mapValue:{fields:fields(v)}};
 const fields = data => Object.fromEntries(Object.entries(data).map(([k,v])=>[k,encode(v)]));
@@ -158,6 +158,89 @@ async function main(){
   await commit('diner',[write('restaurants/cafe/reviewResponses/review',reply,['updatedAt'])],false,'diner cannot reply as the restaurant');
   await commit('chef',[write('restaurants/rival/reviewResponses/rival-review',reply,['updatedAt'])],false,'owner cannot reply for another restaurant');
   await commit('diner',[write('chats/chef_diner',{participants:['chef','diner']})],true,'diner can message a verified restaurant');
+  // Connect: invites, plans and tagged posts.
+  const inDays=n=>new Date(Date.now()+n*86400000);
+  const tableNames={ana:'ana',ben:'ben',cy:'cy'};
+  await commit('owner',Object.keys(tableNames).flatMap(uid=>[
+    write('users/'+uid,{...profile(uid),...terms},['createdAt','updatedAt']),
+    write('publicProfiles/'+uid,publicProfile(profile(uid)),['createdAt','updatedAt'])
+  ]).concat([
+    write('users/ana/following/ben',{}),write('users/ben/following/ana',{}),
+    write('users/ana/following/cy',{}),
+    write('users/ana/following/chef',{}),write('users/chef/following/ana',{})
+  ]),true,'connect fixtures');
+  const plan=(from,to,extra={})=>({members:[from,to],fromId:from,toId:to,fromName:from,toName:to,
+    restaurantId:'cafe',restaurantName:'Cafe',restaurantPhotoUrl:null,proposedAt:inDays(2),
+    note:'Friday?',status:'pending',awaitingId:to,...extra});
+  const id='connects/ana_ben_cafe';
+  const times=['createdAt','updatedAt'];
+  const invite=(extra,path=id)=>write(path,plan('ana','ben',extra),times);
+  await commit('ana',[write('connects/ana_cy_cafe',plan('ana','cy'),times)],false,'cannot invite someone who does not follow back');
+  await commit('cy',[write('connects/cy_ana_cafe',plan('cy','ana'),times)],false,'a follower who is not followed back cannot invite');
+  await commit('chef',[write('connects/chef_ana_cafe',plan('chef','ana'),times)],false,'restaurant accounts cannot invite');
+  await commit('ana',[write('connects/ana_chef_cafe',plan('ana','chef'),times)],false,'restaurant accounts cannot be invited');
+  await commit('ana',[invite({fromName:'Someone famous'})],false,'invite cannot use another name');
+  await commit('ana',[invite({restaurantName:'My flat'})],false,'invite cannot rename the place');
+  await commit('ana',[invite({restaurantPhotoUrl:'https://example.com/x.jpg'})],false,'invite cannot carry its own photo');
+  await commit('ana',[invite({proposedAt:inDays(-1)})],false,'invite cannot be in the past');
+  await commit('ana',[invite({status:'accepted'})],false,'invite cannot answer itself');
+  await commit('ana',[invite({location:'47.5,19.0'})],false,'invite cannot carry extra data');
+  await commit('ana',[invite({},'connects/other')],false,'invite id must match the pair and place');
+  await commit('ben',[write('users/ben/private/connect',{invites:'none'})],true,'ben turns invites off');
+  await commit('ana',[invite()],false,'invites off is respected');
+  await commit('ben',[write('users/ben/private/connect',{invites:'friends'})],true,'ben turns invites on');
+  await commit('ana',[invite()],true,'mutual followers can invite');
+  await readDoc('ben',id,true,'invited friend reads the plan');
+  await readDoc('cy',id,false,'nobody else reads the plan');
+  await commit('ana',[invite({note:'Hello?'})],false,'an open invite cannot be sent again');
+  await commit('ana',[patch(id,{status:'accepted'},['updatedAt'])],false,'sender cannot accept for the friend');
+  await commit('cy',[patch(id,{status:'cancelled'},['updatedAt'])],false,'outsider cannot cancel');
+  const note=(to,extra={})=>write('users/'+to+'/notifications/n'+(Math.random()+'').slice(2),{type:'connect',actorId:'ana',actorName:'ana',text:'invited you to Cafe',connectId:'ana_ben_cafe',postId:null,read:false,...extra},['createdAt']);
+  await commit('ana',[note('ben')],true,'invite alert reaches the friend');
+  await commit('ana',[note('cy')],false,'invite alert cannot reach anyone else');
+  const card=()=>write('chats/ana_ben/messages/m'+(Math.random()+'').slice(2),{senderId:'ana',type:'connect',text:'Invite',connectId:'ana_ben_cafe',imageUrl:null,audioUrl:null,durationMs:null},['createdAt']);
+  await commit('ana',[write('chats/ana_ben',{participants:['ana','ben']}),card()],true,'invite card is sent in the chat');
+  await commit('ana',[write('chats/ana_ben/messages/bad',{senderId:'ana',type:'connect',text:'Invite',connectId:'missing'})],false,'invite card needs a real plan');
+  await commit('ben',[patch(id,{proposedAt:inDays(3),awaitingId:'ana'},['updatedAt'])],true,'friend suggests another time');
+  await commit('ben',[patch(id,{status:'accepted'},['updatedAt'])],false,'the one who suggested must wait');
+  await commit('ana',[patch(id,{status:'accepted',restaurantName:'Rival'},['updatedAt'])],false,'answering cannot change the place');
+  await commit('ana',[patch(id,{status:'accepted'},['updatedAt'])],true,'sender accepts the new time');
+  const memory=(postId,uid='ana',extra={})=>[
+    write('posts/'+postId,{...cafePost(uid)},['createdAt']),
+    write('tagRequests/'+postId,{authorId:uid,authorName:uid,companionId:uid==='ana'?'ben':'ana',connectId:'ana_ben_cafe',
+      restaurantName:'Cafe',mediaUrl:'https://example.com/photo.jpg',status:'pending',...extra},['createdAt']),
+    patch(id,{status:'completed'},['updatedAt'])];
+  await commit('ana',memory('early'),false,'a memory cannot be shared before the visit');
+  await commit('owner',[patch(id,{proposedAt:inDays(-0.1)})],true,'time passes');
+  await commit('ana',memory('wrong','ana',{companionId:'cy'}),false,'cannot tag someone who was not in the plan');
+  await commit('ana',[write('posts/sneaky',{...cafePost('ana'),companionId:'ben',companionName:'ben',tableMembers:['ana','ben']},['createdAt'])],false,'cannot name a friend without asking');
+  await commit('ana',memory('memory'),true,'memory is posted and the friend is asked');
+  const waiting=await readDoc('cy','posts/memory',true,'the post is public');
+  assert.equal(waiting.fields.companionId,undefined);assert.equal(waiting.fields.connectId,undefined);
+  passed++;console.log('PASS the friend is not named before saying yes');
+  await readDoc('cy','tagRequests/memory',false,'others cannot see who was asked');
+  const tag={companionId:'ben',companionName:'ben',tableMembers:['ana','ben']};
+  await commit('ana',[patch('posts/memory',tag)],false,'author cannot approve the tag');
+  await commit('ana',[patch('tagRequests/memory',{status:'approved'})],false,'author cannot answer the request');
+  await commit('ben',[patch('posts/memory',tag)],false,'tag needs the request to be approved too');
+  await commit('cy',[patch('posts/memory',{companionId:'cy',companionName:'cy',tableMembers:['ana','cy']})],false,'strangers cannot add themselves');
+  await commit('ben',[patch('tagRequests/memory',{status:'approved'}),patch('posts/memory',tag)],true,'friend says yes');
+  await commit('ben',[patch('posts/memory',{caption:'Mine now'})],false,'friend cannot edit the post');
+  await commit('ana',[patch('posts/memory',{caption:'Still mine'})],true,'author can still edit the caption');
+  const untag={update:{name:name('posts/memory'),fields:{}},updateMask:{fieldPaths:Object.keys(tag)}};
+  await commit('cy',[untag],false,'strangers cannot remove a tag');
+  await commit('owner',[write('users/ana/blocked/ben',{}),write('users/ben/blockedBy/ana',{})],true,'ana blocks ben');
+  await commit('ben',[untag],true,'friend can leave the post even after a block');
+  await commit('ana',[invite()],false,'blocked people cannot be invited');
+  await commit('owner',[{delete:name('users/ana/blocked/ben')},{delete:name('users/ben/blockedBy/ana')}],true,'ana unblocks ben');
+  await commit('ben',[patch('posts/memory',tag)],false,'a removed tag cannot be put back');
+  await commit('ana',[invite()],true,'the pair can go again');
+  await commit('ben',[patch(id,{status:'declined'},['updatedAt'])],true,'friend says no');
+  await commit('ana',[invite()],false,'cannot ask again right after a no');
+  await commit('owner',[patch(id,{updatedAt:inDays(-8)})],true,'a week passes');
+  await commit('ana',[invite()],true,'can ask again a week later');
+  await commit('ben',[patch(id,{status:'accepted'},['updatedAt'])],true,'friend accepts');
+  await commit('ben',[patch(id,{status:'cancelled'},['updatedAt'])],true,'either person can cancel');
   const r=await fetch(base+'/users/alice',{headers:{Authorization:'Bearer owner'}});const data=await r.json();
   assert.equal(data.fields.phone.stringValue,'legacy phone');passed++;console.log('PASS existing phone preserved');
   console.log('All '+passed+' Firestore emulator checks passed.');

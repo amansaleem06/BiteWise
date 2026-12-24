@@ -130,12 +130,36 @@ async function anonymizePosts(uid: string): Promise<void> {
       authorName: "Deleted user",
       authorPhotoUrl: null,
       caption: "",
+      companionId: FieldValue.delete(),
+      companionName: FieldValue.delete(),
+      tableMembers: FieldValue.delete(),
     });
   }
   await batch.commit();
 
   if (posts.size >= 300) {
     await anonymizePosts(uid);
+  }
+}
+
+/** Deletes Connect plans and tag requests, and untags friends' posts. */
+async function deleteConnects(uid: string): Promise<void> {
+  const requests = db().collection("tagRequests");
+  await deleteQueryBatch(
+    db().collection("connects").where("members", "array-contains", uid),
+  );
+  await deleteQueryBatch(requests.where("companionId", "==", uid));
+  await deleteQueryBatch(requests.where("authorId", "==", uid));
+  const tagged = await db()
+    .collection("posts")
+    .where("companionId", "==", uid)
+    .get();
+  for (const post of tagged.docs) {
+    await post.ref.update({
+      companionId: FieldValue.delete(),
+      companionName: FieldValue.delete(),
+      tableMembers: FieldValue.delete(),
+    });
   }
 }
 
@@ -152,6 +176,7 @@ export async function deleteAccountData(uid: string): Promise<void> {
     comments: deleteComments(uid),
     messages: deleteSentMessages(uid),
     reservations: anonymizeReservations(uid),
+    connects: deleteConnects(uid),
     avatarFiles: deleteFiles(`avatars/${uid}/`),
     storyFiles: deleteFiles(`stories/${uid}/`),
     otherFiles: deleteFiles(`users/${uid}/`),

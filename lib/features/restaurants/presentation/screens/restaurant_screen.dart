@@ -16,6 +16,8 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/services/media_upload_service.dart';
 import '../../../../core/widgets/app_snackbar.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../../connect/presentation/providers/connect_providers.dart';
+import '../../../connect/presentation/widgets/connect_sheet.dart';
 import '../../../feed/domain/entities/post.dart';
 import '../../../messages/domain/entities/chat.dart';
 import '../../../messages/presentation/providers/chat_providers.dart';
@@ -508,6 +510,21 @@ class _IdentitySection extends ConsumerWidget {
                 ],
               ],
             ),
+          if (!canManage && ref.watch(canConnectProvider)) ...[
+            const SizedBox(height: AppSpacing.xs),
+            OutlinedButton.icon(
+              onPressed: () => ConnectSheet.show(
+                context,
+                restaurantId: restaurant.id,
+                restaurantName: restaurant.name,
+              ),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              icon: const Icon(Icons.group_add_outlined, size: 20),
+              label: const Text('Connect with a friend'),
+            ),
+          ],
           if (canManage) ...[
             Row(
               children: [
